@@ -12,6 +12,9 @@ typedef struct {
     int lang;                                   /* 0 auto, 1 Spanish, 2 English */
     int region;                                 /* 0 Japan, 1 USA, 2 Export, 3 Australia, 4 Korea */
     int show_launcher;                          /* show the launcher when the program starts */
+    int mouse_aim;                              /* the mouse moves the stick (centre of the window = centre), buttons fire */
+    int slot;                                   /* save-state slot 1..4 */
+    int speed;                                  /* game speed in percent: 100, 50, 25, 10 (slow motion) */
 } UiOptions;
 
 typedef struct {
@@ -24,11 +27,12 @@ typedef struct {
     const char *rom;                            /* ROM file name, 0 = not found */
     int (*lang_en)(void);                       /* 1 = English interface */
     int nbind;                                  /* controls page: action / key pairs */
-    const char *bind_act[20], *bind_key[20];
+    const char *bind_act[24], *bind_key[24];
+    int slot_used[5];                           /* save-state slots that hold a state (index 1..4) */
 } UiInfo;
 
 enum { UI_KEY_UP, UI_KEY_DOWN, UI_KEY_LEFT, UI_KEY_RIGHT, UI_KEY_OK, UI_KEY_BACK, UI_KEY_PREV, UI_KEY_NEXT };
-enum { UI_NONE, UI_START, UI_RESUME, UI_RESET, UI_LAUNCHER, UI_QUIT, UI_VIDEO, UI_FULLSCREEN, UI_REGION, UI_SCREENSHOT, UI_SAVE };
+enum { UI_NONE, UI_START, UI_RESUME, UI_RESET, UI_LAUNCHER, UI_QUIT, UI_VIDEO, UI_FULLSCREEN, UI_REGION, UI_SCREENSHOT, UI_SAVE, UI_SAVESTATE, UI_LOADSTATE, UI_SPEED };
 enum { UI_SCREEN_LAUNCHER, UI_SCREEN_PAUSE };
 
 void ui_open(int screen, UiOptions *o, UiInfo *info);   /* the options are edited in place */

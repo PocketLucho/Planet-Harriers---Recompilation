@@ -11,14 +11,14 @@ layout(location = 5) in vec3 v_base;        /* 091 */
 layout(location = 6) in vec3 v_col1;        /* 291 */
 layout(location = 0) out vec4 o_color;
 
+/* Texture sizes are powers of two, so wrapping is done with masks and shifts. GLSL leaves / and % undefined
+   for negative operands: they worked on llvmpipe but gave wrong texels on real GPUs (texture coordinates are
+   negative all the time: tiled ground, foliage, the logo backdrop). */
 int wrapc(int c, int n, bool wrap, bool mirror) {
     if (!wrap) return clamp(c, 0, n - 1);
-    if (mirror) {
-        int p = c >= 0 ? c / n : (c - n + 1) / n;
-        int m = c - p * n;
-        return (p & 1) != 0 ? n - 1 - m : m;
-    }
-    int m = c % n; return m < 0 ? m + n : m;
+    int m = c & (n - 1);
+    if (mirror && ((c >> findMSB(n)) & 1) != 0) m = n - 1 - m;   /* >> on a negative int is an arithmetic shift */
+    return m;
 }
 
 vec4 decode(uint fmt, uint p) {

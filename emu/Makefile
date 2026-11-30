@@ -1,5 +1,5 @@
 CFLAGS=-O2 -g -I../third_party/miniz -Wall -Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable -Wno-misleading-indentation
-CORE=sh4interp.o hikaru.o x76f100.o gpu.o mie.o z80.o crypt5881.o blockrt.o blk_module.o hikaru_cp.o hikaru_gfx.o swrender.o romzip.o miniz.o arm7.o aica.o emu_core.o main_cli.o
+CORE=sh4interp.o hikaru.o x76f100.o gpu.o mie.o z80.o crypt5881.o blockrt.o blk_module.o hikaru_cp.o hikaru_gfx.o swrender.o romzip.o miniz.o arm7.o aica.o emu_core.o state.o main_cli.o
 HDRS=sh4.h sh4exec.h hikaru.h optable.h x76f100.h gpu.h mie.h blockrt.h crypt5881.h hikaru_cp.h swrender.h hikaru_gfx.h gfx_out.h romzip.h emu_core.h arm7.h aica.h
 
 # reference build: every block through the interpreter
@@ -57,7 +57,7 @@ osd.o: osd.c osd.h font8x16.h
 	$(CC) $(CFLAGS) -c $<
 ui.o: ui.c ui.h third_party/fonts_embed.h third_party/stb_truetype.h font8x16.h
 	$(CC) $(CFLAGS) -c $<
-main_sdl.o: main_sdl.c $(HDRS) vkrender.h osd.h ui.h
+main_sdl.o: main_sdl.c $(HDRS) vkrender.h osd.h ui.h state.h
 	$(CC) $(CFLAGS) $(VKINC) $(SDLINC) -c main_sdl.c -o $@
 pharrier: $(filter-out main_cli.o,$(CORE)) main_sdl.o osd.o ui.o $(VKOBJS) blk_stub.o
 	$(CC) -o $@ $^ -lm -lz -ldl -l:libSDL2-2.0.so.0 -Wl,-rpath,'$$ORIGIN/lib'

@@ -31,8 +31,12 @@ Default keys
   Arrows  stick      Z shot      X missile (lock-on)      C bomb      A / S view change
   F2 test (enters the service menu and confirms)   F1 service (moves the cursor)
   P pause   Esc / F10 MENU   F9 keys   F11 fullscreen   F12 screenshot
+  F5 save state   F8 load state   F6 slow motion (100/50/25/10 %)   F7 when paused: one frame
+Mouse (Controls > Mouse aiming): the position moves the stick, left shot, right missile, middle bomb.
 XInput gamepad: left stick or d-pad = stick, A/RT shot, X/B/LT missile, Y bomb,
-  LB/RB view change, Start start, Back coin, Back+Start menu.
+  LB/RB view change, Start start, Back coin, Back+Start menu, Back+RB screenshot,
+  Back+LB slow motion, Back+X save state, Back+Y load state.
+States: 'estados' folder, 4 slots (chosen in the menu). They work with this version, on Windows and Linux.
 
 If you are updating from an earlier version, run BUILD_GAME.bat again: the list of code to
 recompile now includes the enemies' code.

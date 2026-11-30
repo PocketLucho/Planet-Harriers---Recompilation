@@ -4,8 +4,6 @@
 #include "hikaru_cp.h"
 
 /* 16-bit bases and indices (the stages of Planet Harriers set bases well above 0x4000) */
-#define NUM_MAT 0x20000
-#define NUM_TEX 0x20000
 
 static float f32(uint32_t v) { float f; memcpy(&f, &v, 4); return f; }
 

@@ -200,8 +200,11 @@ void gfx_build(GfxFrame *f, const CpState *s) {
     memset(vc_valid, 0, sizeof vc_valid);
     f->nv = 0; f->n_opaque = 0;
     f->blend_rate = (s->fb181 >> 24) & 1 ? (int)((s->fb181 >> 16) & 0xff) : 0;
-    f->clear[0] = f->clear[1] = f->clear[2] = 0; f->clear[3] = 1;
+    f->clear[0] = f->clear[1] = f->clear[2] = 0; f->clear[3] = 0;
     if (s->has_clear) {
+        /* 191 bit 24: the background is opaque and hides the 2D layers placed behind the 3D (1B8). The logos keep
+           the white "Produced and Created by" picture in layer 2 behind a dark-blue background until it is needed. */
+        f->clear[3] = (float)((s->clear_color >> 24) & 1);
         f->clear[0] = (s->clear_color & 255) / 255.0f;
         f->clear[1] = ((s->clear_color >> 8) & 255) / 255.0f;
         f->clear[2] = ((s->clear_color >> 16) & 255) / 255.0f;
@@ -248,6 +251,7 @@ void gfx_build(GfxFrame *f, const CpState *s) {
             n[0] = a[1] * b[2] - a[2] * b[1]; n[1] = a[2] * b[0] - a[0] * b[2]; n[2] = a[0] * b[1] - a[1] * b[0];
             if (n[2] < 0) { n[0] = -n[0]; n[1] = -n[1]; n[2] = -n[2]; }    /* face normal towards the viewer (fallback only) */
             int textured = (t->mat.flags881 >> 3) & 1;
+            { static int sf = -2; if (sf == -2) { const char *e = getenv("PH_SKIPFMT"); sf = e ? atoi(e) : -1; } if (sf >= 0 && (sf >= 16 ? !textured && pass == sf - 16 : textured && t->tex.fmt == (sf & 15) && pass == (sf >> 3 & 1))) { f->nv += 0; f->r[f->nr - 1].count -= 3; if (!f->r[f->nr - 1].count) f->nr--; continue; } }
             GfxShade sh[3];
             for (int k = 0; k < 3; k++) gfx_vertex_shade(s, t, k, n, &sh[k]);
             const CpTexhead *th = &t->tex;

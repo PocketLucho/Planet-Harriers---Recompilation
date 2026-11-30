@@ -511,7 +511,7 @@ void vkr_draw(const GfxFrame *f) {
         V.lay_dirty = 0; V.lay_init = 1;
     }
     VkClearValue cv[3]; memset(cv, 0, sizeof cv);
-    cv[0].color.float32[0] = f->clear[0]; cv[0].color.float32[1] = f->clear[1]; cv[0].color.float32[2] = f->clear[2]; cv[0].color.float32[3] = 0;   /* alpha = coverage */
+    cv[0].color.float32[0] = f->clear[0]; cv[0].color.float32[1] = f->clear[1]; cv[0].color.float32[2] = f->clear[2]; cv[0].color.float32[3] = f->clear[3];   /* alpha = coverage (an opaque 191 background covers the layers behind) */
     cv[1].depthStencil.depth = 0.0f;                                   /* reversed depth */
     VkRenderPassBeginInfo rbi = { VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, 0, V.rp, V.fbo, { { 0, 0 }, { (uint32_t)V.w, (uint32_t)V.h } }, V.msaa > 1 ? 3u : 2u, cv };
     vkCmdBeginRenderPass(V.cmd, &rbi, VK_SUBPASS_CONTENTS_INLINE);

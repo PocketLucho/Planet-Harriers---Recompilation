@@ -170,19 +170,21 @@ static int en(void) { return I && I->lang_en ? I->lang_en() : 0; }
 enum { P_GAME, P_VIDEO, P_CONTROLS, P_SYSTEM, P_N };
 enum { K_ACTION, K_CHOICE, K_TOGGLE, K_SLIDER };
 typedef struct { int id, kind; } Row;
-enum { R_CONTINUE, R_RESET, R_SHOT, R_LAUNCHER, R_QUIT, R_SCALE, R_MSAA, R_WIDE, R_PILLAR, R_CULL, R_FULL, R_PAD, R_SPEED, R_INVY, R_REGION, R_LANG, R_SHOWL };
+enum { R_CONTINUE, R_RESET, R_SHOT, R_LAUNCHER, R_QUIT, R_SCALE, R_MSAA, R_WIDE, R_PILLAR, R_CULL, R_FULL, R_PAD, R_SPEED, R_INVY, R_REGION, R_LANG, R_SHOWL,
+       R_SAVEST, R_LOADST, R_SLOT, R_GSPEED, R_MOUSE };
 
 static int first_page(void) { return screen == UI_SCREEN_PAUSE ? P_GAME : P_VIDEO; }
 static int rows(int p, Row *r) {
     int n = 0;
     switch (p) {
     case P_GAME:
-        r[n++] = (Row){ R_CONTINUE, K_ACTION }; r[n++] = (Row){ R_RESET, K_ACTION }; r[n++] = (Row){ R_SHOT, K_ACTION };
-        r[n++] = (Row){ R_LAUNCHER, K_ACTION }; r[n++] = (Row){ R_QUIT, K_ACTION }; break;
+        r[n++] = (Row){ R_CONTINUE, K_ACTION }; r[n++] = (Row){ R_SAVEST, K_ACTION }; r[n++] = (Row){ R_LOADST, K_ACTION };
+        r[n++] = (Row){ R_SLOT, K_CHOICE }; r[n++] = (Row){ R_GSPEED, K_CHOICE }; r[n++] = (Row){ R_SHOT, K_ACTION };
+        r[n++] = (Row){ R_RESET, K_ACTION }; r[n++] = (Row){ R_LAUNCHER, K_ACTION }; r[n++] = (Row){ R_QUIT, K_ACTION }; break;
     case P_VIDEO:
         r[n++] = (Row){ R_SCALE, K_CHOICE }; r[n++] = (Row){ R_MSAA, K_CHOICE }; r[n++] = (Row){ R_WIDE, K_TOGGLE }; r[n++] = (Row){ R_PILLAR, K_TOGGLE }; r[n++] = (Row){ R_CULL, K_TOGGLE }; r[n++] = (Row){ R_FULL, K_TOGGLE }; break;
     case P_CONTROLS:
-        r[n++] = (Row){ R_PAD, K_TOGGLE }; r[n++] = (Row){ R_SPEED, K_SLIDER }; r[n++] = (Row){ R_INVY, K_TOGGLE }; break;
+        r[n++] = (Row){ R_PAD, K_TOGGLE }; r[n++] = (Row){ R_MOUSE, K_TOGGLE }; r[n++] = (Row){ R_SPEED, K_SLIDER }; r[n++] = (Row){ R_INVY, K_TOGGLE }; break;
     case P_SYSTEM:
         r[n++] = (Row){ R_REGION, K_CHOICE }; r[n++] = (Row){ R_LANG, K_CHOICE }; r[n++] = (Row){ R_SHOWL, K_TOGGLE }; break;
     }
@@ -211,6 +213,11 @@ static const char *row_label(int id) {
     case R_REGION: return T("País / región", "Country / region");
     case R_LANG: return "Idioma / Language";
     case R_SHOWL: return T("Mostrar el lanzador al iniciar", "Show the launcher at start");
+    case R_SAVEST: return T("Guardar estado", "Save state");
+    case R_LOADST: return T("Cargar estado", "Load state");
+    case R_SLOT: return T("Ranura de estado", "State slot");
+    case R_GSPEED: return T("Velocidad del juego", "Game speed");
+    case R_MOUSE: return T("Apuntar con el ratón", "Mouse aiming");
     }
     return "";
 }
@@ -235,7 +242,12 @@ static const char *row_help(int id) {
     case R_REGION: return screen == UI_SCREEN_PAUSE ? T("Cambiarlo reinicia la máquina (la BIOS lo lee al arrancar).", "Changing it resets the machine (the BIOS reads it at boot).")
                                                     : T("La BIOS lo lee al arrancar: textos y avisos del país.", "The BIOS reads it at boot: the country's texts and notices.");
     case R_LANG: return T("Idioma de los menús de este programa.", "Language of this program's menus.");
-    case R_SHOWL: return T("Si no, el juego arranca directamente (F1 / Select+Start abren este menú).", "Otherwise the game starts directly (F1 / Back+Start open this menu).");
+    case R_SHOWL: return T("Si no, el juego arranca directamente (Esc / Back+Start abren este menú).", "Otherwise the game starts directly (Esc / Back+Start open this menu).");
+    case R_SAVEST: return T("Guarda la partida tal cual en la ranura elegida. También F5 o Back+X.", "Saves the game as it is in the chosen slot. Also F5 or Back+X.");
+    case R_LOADST: return T("Vuelve al estado guardado en la ranura. También F8 o Back+Y.", "Goes back to the state saved in the slot. Also F8 or Back+Y.");
+    case R_SLOT: return T("Cuatro ranuras. Los estados sirven solo para esta versión del programa.", "Four slots. States only work with this version of the program.");
+    case R_GSPEED: return T("Cámara lenta para ver o capturar fallos (sin sonido). F6 o Back+LB; en pausa, F7 avanza un fotograma.", "Slow motion to watch or capture bugs (no sound). F6 or Back+LB; when paused, F7 steps one frame.");
+    case R_MOUSE: return T("La posición del ratón mueve la palanca (centro de la ventana = centro). Izq. disparo, der. misil, central bomba.", "The mouse position moves the stick (window centre = centre). Left shot, right missile, middle bomb.");
     }
     return "";
 }
@@ -253,11 +265,13 @@ static void row_value(int id, char *v, int n) {
     case R_REGION: snprintf(v, n, "%s", region_name(O->region)); break;
     case R_LANG: snprintf(v, n, "%s", O->lang == 0 ? "Auto" : O->lang == 1 ? "Español" : "English"); break;
     case R_SPEED: snprintf(v, n, "%d", O->stick_speed); break;
+    case R_SLOT: snprintf(v, n, "%d  ·  %s", O->slot, I && I->slot_used[O->slot] ? T("guardado", "saved") : T("vacía", "empty")); break;
+    case R_GSPEED: snprintf(v, n, "%d %%", O->speed); break;
     }
 }
 static int toggle_on(int id) {
     switch (id) { case R_WIDE: return O->wide; case R_PILLAR: return O->pillarbox; case R_CULL: return O->backface_cull; case R_FULL: return O->fullscreen; case R_PAD: return O->pad_mode;
-                  case R_INVY: return O->invert_y; case R_SHOWL: return O->show_launcher; }
+                  case R_INVY: return O->invert_y; case R_SHOWL: return O->show_launcher; case R_MOUSE: return O->mouse_aim; }
     return 0;
 }
 
@@ -286,6 +300,10 @@ static int change(int id, int d) {   /* d = -1 / +1 (0 = accept: toggles and cho
     case R_SPEED: O->stick_speed += fwd; if (O->stick_speed < 1) O->stick_speed = 1; if (O->stick_speed > 10) O->stick_speed = 10; return UI_SAVE;
     case R_LANG: O->lang = (O->lang + fwd + 3) % 3; return UI_SAVE;
     case R_REGION: O->region = (O->region + fwd + 5) % 5; return screen == UI_SCREEN_PAUSE ? UI_REGION : UI_SAVE;
+    case R_MOUSE: O->mouse_aim = d ? d > 0 : !O->mouse_aim; return UI_SAVE;
+    case R_SLOT: O->slot = (O->slot - 1 + fwd + 4) % 4 + 1; return UI_SAVE;
+    case R_GSPEED: { static const int sp[4] = { 100, 50, 25, 10 }; int i = O->speed >= 100 ? 0 : O->speed >= 50 ? 1 : O->speed >= 25 ? 2 : 3;
+                     i = d ? i + d : (i + 1) % 4; if (i < 0) i = 0; if (i > 3) i = 3; O->speed = sp[i]; return UI_SPEED; }
     }
     return UI_NONE;
 }
@@ -301,7 +319,7 @@ int ui_key(int key) {
         } else if (key == UI_KEY_BACK && launch_sel != 2) launch_sel = 2;
         return UI_NONE;
     }
-    Row r[8]; int n = rows(page, r);
+    Row r[12]; int n = rows(page, r);
     switch (key) {
     case UI_KEY_UP: sel = (sel + n - 1) % n; break;
     case UI_KEY_DOWN: sel = (sel + 1) % n; break;
@@ -316,6 +334,8 @@ int ui_key(int key) {
         case R_CONTINUE: open_ = 0; return UI_RESUME;
         case R_RESET: open_ = 0; return UI_RESET;
         case R_SHOT: open_ = 0; return UI_SCREENSHOT;
+        case R_SAVEST: open_ = 0; return UI_SAVESTATE;
+        case R_LOADST: if (I && !I->slot_used[O->slot]) return UI_NONE; open_ = 0; return UI_LOADSTATE;
         case R_LAUNCHER: screen = UI_SCREEN_LAUNCHER; sub_settings = 0; launch_sel = 0; return UI_LAUNCHER;
         case R_QUIT: return UI_QUIT;
         }
@@ -469,21 +489,24 @@ static void draw_pages(double t) {
     }
     hline(px + 36 * S, px + pw - 36 * S, ty + 46 * S, kHolo, 0.25f);
     /* rows */
-    Row r[8]; int n = rows(page, r); if (sel >= n) sel = n - 1;
+    Row r[12]; int n = rows(page, r); if (sel >= n) sel = n - 1;
     float ry = ty + 66 * S, rx0 = px + 36 * S, rx1 = px + pw - 36 * S, rh = 58 * S;
+    {   float avail = (py + ph - 70 * S) - ry - (page == P_CONTROLS && I && I->nbind ? 30 * S * ((I->nbind + 1) / 2) + 16 * S : 0);
+        if (rh * n > avail) rh = avail / n; }   /* long pages: tighter rows */
+    float Sk = rh / 58.0f;   /* row scale */
     for (int i = 0; i < n; i++, ry += rh) {
         int s = i == sel;
-        if (s) { rrect_h(rx0, ry, rx1 - rx0, rh - 6 * S, 10 * S, kHolo, 0.16f, kHolo, 0.04f); rrect(rx0, ry + 8 * S, 5 * S, rh - 22 * S, 2.5f * S, kGold, 1); }
+        if (s) { rrect_h(rx0, ry, rx1 - rx0, rh - 6 * Sk, 10 * Sk, kHolo, 0.16f, kHolo, 0.04f); rrect(rx0, ry + 8 * Sk, 5 * Sk, rh - 22 * Sk, 2.5f * Sk, kGold, 1); }
         Col lc = s ? kGold : kText;
-        text(F_BOLD, (int)(32 * S), rx0 + 22 * S, ry + 8 * S, row_label(r[i].id), lc, 1, 0, 0);
+        text(F_BOLD, (int)(32 * Sk), rx0 + 22 * Sk, ry + 8 * Sk, row_label(r[i].id), lc, 1, 0, 0);
         char v[64]; row_value(r[i].id, v, sizeof v);
         if (r[i].kind == K_CHOICE) {
-            float w = text(F_BOLD, (int)(30 * S), rx1 - 52 * S, ry + 9 * S, v, s ? kGold : kText, 1, 2, 0);
-            tri(rx1 - 24 * S, ry + 27 * S, 10 * S, 1, s ? kAmber : kDim, 1);
-            tri(rx1 - 76 * S - w, ry + 27 * S, 10 * S, -1, s ? kAmber : kDim, 1);
-        } else if (r[i].kind == K_TOGGLE) draw_switch(rx1 - 16 * S, ry + 9 * S, toggle_on(r[i].id));
-        else if (r[i].kind == K_SLIDER) draw_slider(rx1 - 16 * S, ry + 9 * S, O->stick_speed, 10, s);
-        else if (s) tri(rx1 - 30 * S, ry + 27 * S, 10 * S, 1, kGold, 0.75f + 0.25f * sinf((float)t * 4));
+            float w = text(F_BOLD, (int)(30 * Sk), rx1 - 52 * Sk, ry + 9 * Sk, v, s ? kGold : kText, 1, 2, 0);
+            tri(rx1 - 24 * Sk, ry + 27 * Sk, 10 * Sk, 1, s ? kAmber : kDim, 1);
+            tri(rx1 - 76 * Sk - w, ry + 27 * Sk, 10 * Sk, -1, s ? kAmber : kDim, 1);
+        } else if (r[i].kind == K_TOGGLE) draw_switch(rx1 - 16 * Sk, ry + 9 * Sk, toggle_on(r[i].id));
+        else if (r[i].kind == K_SLIDER) draw_slider(rx1 - 16 * Sk, ry + 9 * Sk, O->stick_speed, 10, s);
+        else if (s) tri(rx1 - 30 * Sk, ry + 27 * Sk, 10 * Sk, 1, kGold, 0.75f + 0.25f * sinf((float)t * 4));
     }
     /* controls page: the bindings, in two columns */
     if (page == P_CONTROLS && I && I->nbind) {

@@ -21,6 +21,8 @@
 #include "osd.h"
 #include "ph_input.h"
 #include "ui.h"
+#include "state.h"
+#include <math.h>
 #ifndef PH_VERSION
 #define PH_VERSION "0.2"
 #endif
@@ -34,7 +36,9 @@ enum { ACT_UP, ACT_DOWN, ACT_LEFT, ACT_RIGHT, ACT_SHOT, ACT_MISSILE, ACT_BOMB, A
        ACT_START, ACT_COIN, ACT_TEST, ACT_SERVICE, ACT_PAUSE, ACT_N };
 static const char *act_names[ACT_N] = { "up", "down", "left", "right", "shot", "missile", "bomb", "view_left", "view_right",
     "start", "coin", "test", "service", "pause" };
-static struct { int scale, wide, pillarbox, cull, msaa, fullscreen, stick_speed, pad_mode, invert_y, lang, launcher; int keys[ACT_N]; } S;
+static struct { int scale, wide, pillarbox, cull, msaa, fullscreen, stick_speed, pad_mode, invert_y, lang, launcher, mouse_aim, slot; int keys[ACT_N]; } S;
+static int speed_pct = 100;   /* slow motion (not saved) */
+static int back_combo, step_frame;
 /* interface language: 0 = from the environment (LANG / LC_ALL starting with "es" = Spanish), 1 Spanish, 2 English */
 static int lang_en(void) {
     if (S.lang == 1) return 0;
@@ -46,7 +50,7 @@ static int lang_en(void) {
 static char cfg_dir[PATH_MAX];
 
 static void settings_defaults(void) {
-    S.scale = 2; S.wide = getenv("SteamDeck") != 0; S.pillarbox = 1; S.cull = 1; S.msaa = getenv("SteamDeck") ? 2 : 1; S.fullscreen = 0; S.stick_speed = 5; S.pad_mode = 1; S.invert_y = 0; S.launcher = 1;
+    S.scale = 2; S.wide = getenv("SteamDeck") != 0; S.pillarbox = 1; S.cull = 1; S.msaa = getenv("SteamDeck") ? 2 : 1; S.fullscreen = 0; S.stick_speed = 5; S.pad_mode = 1; S.invert_y = 0; S.launcher = 1; S.mouse_aim = 0; S.slot = 1;
     int k[ACT_N] = { SDL_SCANCODE_UP, SDL_SCANCODE_DOWN, SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_Z, SDL_SCANCODE_X,
                      SDL_SCANCODE_C, SDL_SCANCODE_A, SDL_SCANCODE_S, SDL_SCANCODE_1, SDL_SCANCODE_5, SDL_SCANCODE_F2, SDL_SCANCODE_F1, SDL_SCANCODE_P };
     memcpy(S.keys, k, sizeof k);
@@ -74,6 +78,7 @@ static void settings_load(void) {
         if (!strcmp(key, "scale")) S.scale = v; else if (!strcmp(key, "widescreen")) S.wide = !!v; else if (!strcmp(key, "clean_edges")) S.pillarbox = !!v; else if (!strcmp(key, "backface_cull")) S.cull = !!v;
         else if (!strcmp(key, "msaa")) S.msaa = v; else if (!strcmp(key, "fullscreen")) S.fullscreen = !!v;
         else if (!strcmp(key, "stick_speed")) S.stick_speed = v; else if (!strcmp(key, "gamepad")) S.pad_mode = !!v; else if (!strcmp(key, "invert_y")) S.invert_y = !!v; else if (!strcmp(key, "language")) S.lang = v; else if (!strcmp(key, "launcher")) S.launcher = !!v;
+        else if (!strcmp(key, "mouse_aim")) S.mouse_aim = !!v; else if (!strcmp(key, "state_slot")) S.slot = v >= 1 && v <= 4 ? v : 1;
         else for (int i = 0; i < ACT_N; i++) if (!strcmp(key, act_names[i]) && v > 0 && v < SDL_NUM_SCANCODES) S.keys[i] = v;
     }
     fclose(f);
@@ -86,8 +91,8 @@ static void settings_save(void) {
     char p[PATH_MAX + 32]; snprintf(p, sizeof p, "%s/pharrier.ini", cfg_dir);
     FILE *f = fopen(p, "w"); if (!f) return;
     fprintf(f, "; Planet Harriers Recomp (Linux) - opciones (F10 / L3+R3)\n[video]\nscale = %d\nwidescreen = %d\n; clean_edges (widescreen): 1 = black bars beside 4:3-only screens and full-width cutscene bars, 0 = stretched edges\nclean_edges = %d\n; backface_cull: 1 = the far side of solid polygons is not drawn (as on the board), 0 = both sides\nbackface_cull = %d\nmsaa = %d\nfullscreen = %d\n\n"
-               "launcher = %d\n\n[controles]\n; stick speed (keys) 1..10; gamepad: 0 off, 1 on; invert_y: 1 = up/down swapped; language: 0 auto, 1 es, 2 en\nstick_speed = %d\ngamepad = %d\ninvert_y = %d\nlanguage = %d\n\n"
-               "[keys]\n; SDL scancodes (https://wiki.libsdl.org/SDL2/SDL_Scancode)\n", S.scale, S.wide, S.pillarbox, S.cull, S.msaa, S.fullscreen, S.launcher, S.stick_speed, S.pad_mode, S.invert_y, S.lang);
+               "launcher = %d\n\n[controles]\n; stick speed (keys) 1..10; gamepad: 0 off, 1 on; invert_y: 1 = up/down swapped; language: 0 auto, 1 es, 2 en\nstick_speed = %d\ngamepad = %d\ninvert_y = %d\nlanguage = %d\nmouse_aim = %d\nstate_slot = %d\n\n"
+               "[keys]\n; SDL scancodes (https://wiki.libsdl.org/SDL2/SDL_Scancode)\n", S.scale, S.wide, S.pillarbox, S.cull, S.msaa, S.fullscreen, S.launcher, S.stick_speed, S.pad_mode, S.invert_y, S.lang, S.mouse_aim, S.slot);
     for (int i = 0; i < ACT_N; i++) fprintf(f, "%s = %d\n", act_names[i], S.keys[i]);
     fclose(f);
 }
@@ -136,7 +141,7 @@ static float axis(Sint16 v) { float f = v / 32767.0f; if (f > 1) f = 1; if (f < 
 static void update_input(void) {
     int kx = (K(ACT_RIGHT) ? 1 : 0) - (K(ACT_LEFT) ? 1 : 0), ky = (K(ACT_UP) ? 1 : 0) - (K(ACT_DOWN) ? 1 : 0);
     float px = 0, py = 0; uint16_t p1 = 0;
-    if (pad && S.pad_mode) {
+    if (pad && S.pad_mode && !PB(SDL_CONTROLLER_BUTTON_BACK)) {   /* Back held: the buttons are shortcuts, not game input */
         px = axis(SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTX)); py = -axis(SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTY));
         if (PB(SDL_CONTROLLER_BUTTON_DPAD_LEFT)) px = -1; if (PB(SDL_CONTROLLER_BUTTON_DPAD_RIGHT)) px = 1;
         if (PB(SDL_CONTROLLER_BUTTON_DPAD_UP)) py = 1; if (PB(SDL_CONTROLLER_BUTTON_DPAD_DOWN)) py = -1;
@@ -146,6 +151,16 @@ static void update_input(void) {
         if (PB(SDL_CONTROLLER_BUTTON_LEFTSHOULDER)) p1 |= PH_BTN_VR_L;
         if (PB(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER)) p1 |= PH_BTN_VR_R;
         if (PB(SDL_CONTROLLER_BUTTON_START)) p1 |= PH_BTN_START;
+    }
+    if (S.mouse_aim && SDL_GetMouseFocus() == win && !ui_is_open()) {   /* mouse: position = stick, buttons = fire */
+        int mx, my, ww, wh; Uint32 mb = SDL_GetMouseState(&mx, &my); SDL_GetWindowSize(win, &ww, &wh);
+        if (fabsf(px) < 0.2f && fabsf(py) < 0.2f && ww > 0 && wh > 0) {
+            px = (2.0f * mx / ww - 1.0f) * 1.25f; py = -(2.0f * my / wh - 1.0f) * 1.25f;
+            if (px > 1) px = 1; if (px < -1) px = -1; if (py > 1) py = 1; if (py < -1) py = -1;
+        }
+        if (mb & SDL_BUTTON(SDL_BUTTON_LEFT)) p1 |= PH_BTN_SHOT;
+        if (mb & SDL_BUTTON(SDL_BUTTON_RIGHT)) p1 |= PH_BTN_MISSILE;
+        if (mb & SDL_BUTTON(SDL_BUTTON_MIDDLE)) p1 |= PH_BTN_BOMB;
     }
     ph_stick_update(&stick, kx, ky, px, py, S.stick_speed, S.invert_y);
     if (K(ACT_START)) p1 |= PH_BTN_START;
@@ -177,15 +192,40 @@ static void layer_hook(uint16_t *lay, uint32_t *ena, uint32_t *direct) {
     if (status_frames > 0) { status_frames--; osd_banner(lay, ena, direct, status_msg); }
 }
 
+/* ---------------- save states (estados/pharrier_<slot>.phs) ---------------- */
+static UiInfo ui_info;
+static void state_path(int slot, char *p, size_t n) { snprintf(p, n, "%s/estados/pharrier_%d.phs", cfg_dir, slot); }
+static void slots_scan(void) { for (int i = 1; i <= 4; i++) { char p[PATH_MAX + 64]; state_path(i, p, sizeof p); ui_info.slot_used[i] = access(p, R_OK) == 0; } }
+static void state_save(void) {
+    char d[PATH_MAX + 16], p[PATH_MAX + 64]; snprintf(d, sizeof d, "%s/estados", cfg_dir); mkdir(d, 0755); state_path(S.slot, p, sizeof p);
+    char m[96]; int r = emu_save_state(p);
+    snprintf(m, sizeof m, r ? T2("No se pudo guardar el estado %d", "Could not save state %d") : T2("Estado %d guardado", "State %d saved"), S.slot); status(m);
+    slots_scan();
+}
+static void state_load(void) {
+    char p[PATH_MAX + 64]; state_path(S.slot, p, sizeof p);
+    char m[128]; int r = emu_load_state(p);
+    if (!r) { snprintf(m, sizeof m, T2("Estado %d cargado", "State %d loaded"), S.slot); aud_r = g_aud_w; }
+    else if (r == -1) snprintf(m, sizeof m, T2("La ranura %d está vacía", "Slot %d is empty"), S.slot);
+    else if (r == -2) snprintf(m, sizeof m, T2("El estado %d es de otra versión del programa", "State %d is from another version of the program"), S.slot);
+    else { snprintf(m, sizeof m, T2("El estado %d está dañado: reinicia la máquina", "State %d is damaged: reset the machine"), S.slot); }
+    status(m);
+}
+static void speed_step(void) {
+    speed_pct = speed_pct >= 100 ? 50 : speed_pct >= 50 ? 25 : speed_pct >= 25 ? 10 : 100;
+    char m[64]; snprintf(m, sizeof m, T2("Velocidad %d %%", "Speed %d %%"), speed_pct); status(m);
+}
+
 /* ---------------- menus (ui.c): launcher and pause menu ---------------- */
 static int want_restart, want_shot, restart_launcher;
-static UiOptions uo; static UiInfo ui_info; static char rom_name[128];
+static UiOptions uo; static char rom_name[128];
 static const char *bind_es[10] = { "Disparo", "Misil", "Bomba", "Vista izquierda", "Vista derecha", "Moneda", "Start", "Test", "Servicio", "Pausa" };
 static const char *bind_en[10] = { "Shot", "Missile", "Bomb", "View left", "View right", "Coin", "Start", "Test", "Service", "Pause" };
 static const int bind_act_id[10] = { ACT_SHOT, ACT_MISSILE, ACT_BOMB, ACT_VR_L, ACT_VR_R, ACT_COIN, ACT_START, ACT_TEST, ACT_SERVICE, ACT_PAUSE };
 static void ui_sync_in(void) {
     uo.scale = S.scale; uo.wide = S.wide; uo.pillarbox = S.pillarbox; uo.backface_cull = S.cull; uo.msaa = S.msaa; uo.fullscreen = fullscreen; uo.stick_speed = S.stick_speed;
-    uo.pad_mode = S.pad_mode; uo.invert_y = S.invert_y; uo.lang = S.lang; uo.region = emu_region(); uo.show_launcher = S.launcher;
+    uo.pad_mode = S.pad_mode; uo.invert_y = S.invert_y; uo.lang = S.lang; uo.region = emu_region(); uo.show_launcher = S.launcher; uo.mouse_aim = S.mouse_aim; uo.slot = S.slot; uo.speed = speed_pct;
+    slots_scan();
     ui_info.lang_en = lang_en; ui_info.gpu = vkr_device_name(); ui_info.blocks = emu_block_count(); ui_info.msaa_gpu = vkr_msaa();
     ui_info.pad_name = pad ? SDL_GameControllerName(pad) : 0;
     if (ui_info.pad_name && !*ui_info.pad_name) ui_info.pad_name = "Gamepad";
@@ -198,7 +238,7 @@ static void ui_sync_in(void) {
 }
 static void ui_show(int screen) { ui_sync_in(); ui_open(screen, &uo, &ui_info); }
 static void ui_apply(int r) {   /* options changed in the menu -> settings, renderer, window */
-    S.stick_speed = uo.stick_speed; S.pad_mode = uo.pad_mode; S.invert_y = uo.invert_y; S.lang = uo.lang; S.launcher = uo.show_launcher;
+    S.stick_speed = uo.stick_speed; S.pad_mode = uo.pad_mode; S.invert_y = uo.invert_y; S.lang = uo.lang; S.launcher = uo.show_launcher; S.mouse_aim = uo.mouse_aim; S.slot = uo.slot; speed_pct = uo.speed;
     if (r == UI_VIDEO) { S.scale = uo.scale; S.wide = uo.wide; S.pillarbox = uo.pillarbox; vkr_set_pillarbox(S.pillarbox); S.cull = uo.backface_cull; g_gfx_backface_cull = S.cull; S.msaa = uo.msaa; vkr_reconfigure(S.scale, S.wide, S.msaa); ui_info.msaa_gpu = vkr_msaa(); }
     if (r == UI_FULLSCREEN) { S.fullscreen = uo.fullscreen; set_fullscreen(S.fullscreen); }
     if (uo.region != emu_region()) emu_set_region(uo.region);   /* before the game starts: the BIOS reads it at boot */
@@ -243,6 +283,21 @@ static void ui_draw(double t) {
     static uint16_t lay[640 * 960];
     if (ui_screen() == UI_SCREEN_LAUNCHER) gfx_vk_redraw(lay, 0, 0);
     else { uint32_t ena = (uint32_t)gpu_layers(lay), dir = (uint32_t)gpu_layers_direct(); gfx_vk_redraw(lay, ena, dir); }
+}
+
+static void ui_result(int r) {
+    switch (r) {
+    case UI_START: case UI_RESUME: break;
+    case UI_QUIT: running = 0; break;
+    case UI_SCREENSHOT: want_shot = 2; break;
+    case UI_SAVESTATE: state_save(); break;
+    case UI_LOADSTATE: state_load(); break;
+    case UI_RESET: want_restart = 1; restart_launcher = -1; running = 0; break;      /* a fresh boot, straight into the game */
+    case UI_LAUNCHER: want_restart = 1; restart_launcher = 1; running = 0; break;    /* a fresh boot behind the launcher */
+    case UI_REGION: ui_apply(r); want_restart = 1; restart_launcher = -1; running = 0; break;
+    case UI_NONE: break;
+    default: ui_apply(r); break;
+    }
 }
 
 /* ---------------- main ---------------- */
@@ -321,17 +376,7 @@ int main(int argc, char **argv) {
             else if (e.type == SDL_CONTROLLERDEVICEREMOVED && pad && e.cdevice.which == SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pad))) { SDL_GameControllerClose(pad); pad = 0; status(T2("Mando desconectado", "Gamepad disconnected")); open_pad(); ui_info.pad_name = pad ? SDL_GameControllerName(pad) : 0; }
             if (ui_is_open()) {
                 int k = ui_key_of(&e); if (k < 0) continue;
-                int r = ui_key(k);
-                switch (r) {
-                case UI_START: case UI_RESUME: break;
-                case UI_QUIT: running = 0; break;
-                case UI_SCREENSHOT: want_shot = 2; break;
-                case UI_RESET: want_restart = 1; restart_launcher = -1; running = 0; break;      /* a fresh boot, straight into the game */
-                case UI_LAUNCHER: want_restart = 1; restart_launcher = 1; running = 0; break;    /* a fresh boot behind the launcher */
-                case UI_REGION: ui_apply(r); want_restart = 1; restart_launcher = -1; running = 0; break;
-                case UI_NONE: break;
-                default: ui_apply(r); break;
-                }
+                ui_result(ui_key(k));
                 if (!ui_is_open()) { vkr_ui_upload(0, 0, 0); kb = SDL_GetKeyboardState(0); }
                 continue;
             }
@@ -340,24 +385,35 @@ int main(int argc, char **argv) {
                 if (s == SDL_SCANCODE_ESCAPE || s == SDL_SCANCODE_F10) ui_show(UI_SCREEN_PAUSE);
                 else if (s == SDL_SCANCODE_F11) { S.fullscreen = !fullscreen; set_fullscreen(S.fullscreen); settings_save(); }
                 else if (s == SDL_SCANCODE_F12) want_shot = 1;
+                else if (s == SDL_SCANCODE_F5) state_save();
+                else if (s == SDL_SCANCODE_F8) state_load();
+                else if (s == SDL_SCANCODE_F6) speed_step();
+                else if (s == SDL_SCANCODE_F7 && paused) step_frame = 1;
                 else if ((int)s == S.keys[ACT_PAUSE]) paused = !paused;
                 if ((int)s == S.keys[ACT_COIN]) g_input.coins[0]++;
             } else if (e.type == SDL_CONTROLLERBUTTONDOWN) {
                 int b = e.cbutton.button;
-                if (b == SDL_CONTROLLER_BUTTON_BACK && !PB(SDL_CONTROLLER_BUTTON_START)) g_input.coins[0]++;
+                int back = PB(SDL_CONTROLLER_BUTTON_BACK);
+                if (back && b == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) { want_shot = 1; back_combo = 1; }        /* Back+RB: screenshot */
+                else if (back && b == SDL_CONTROLLER_BUTTON_LEFTSHOULDER) { speed_step(); back_combo = 1; }   /* Back+LB: slow motion */
+                else if (back && b == SDL_CONTROLLER_BUTTON_X) { state_save(); back_combo = 1; }               /* Back+X / Back+Y: states */
+                else if (back && b == SDL_CONTROLLER_BUTTON_Y) { state_load(); back_combo = 1; }
                 if ((b == SDL_CONTROLLER_BUTTON_LEFTSTICK && PB(SDL_CONTROLLER_BUTTON_RIGHTSTICK)) ||
                     (b == SDL_CONTROLLER_BUTTON_RIGHTSTICK && PB(SDL_CONTROLLER_BUTTON_LEFTSTICK)) || b == SDL_CONTROLLER_BUTTON_GUIDE ||
                     (b == SDL_CONTROLLER_BUTTON_START && PB(SDL_CONTROLLER_BUTTON_BACK)) || (b == SDL_CONTROLLER_BUTTON_BACK && PB(SDL_CONTROLLER_BUTTON_START)))
-                    ui_show(UI_SCREEN_PAUSE);
+                    { back_combo = 1; ui_show(UI_SCREEN_PAUSE); }
+            } else if (e.type == SDL_CONTROLLERBUTTONUP && e.cbutton.button == SDL_CONTROLLER_BUTTON_BACK) {
+                if (!back_combo) g_input.coins[0]++;   /* Back on its own: coin (on release, so Back+button combos do not add one) */
+                back_combo = 0;
             }
         }
         {   /* test hooks: PH_AUTOMENU=<frame> opens the menu (PH_MENUKEYS=<keys, UI_KEY_* digits>), PH_AUTOQUIT=<frame> quits */
             static long am = -2, aq = -2; if (am == -2) { am = getenv("PH_AUTOMENU") ? atol(getenv("PH_AUTOMENU")) : -1; aq = getenv("PH_AUTOQUIT") ? atol(getenv("PH_AUTOQUIT")) : -1; }
-            if (frames == am && !ui_is_open()) { ui_show(UI_SCREEN_PAUSE); const char *k = getenv("PH_MENUKEYS"); for (; k && *k; k++) ui_key(*k - '0'); am = -1; }
+            if (frames == am && !ui_is_open()) { ui_show(UI_SCREEN_PAUSE); const char *k = getenv("PH_MENUKEYS"); for (; k && *k; k++) ui_result(ui_key(*k - '0')); am = -1; }
             static long mf; if (ui_is_open()) mf++;
             if (aq >= 0 && (frames >= aq || mf > 90)) running = 0;
         }
-        if (ui_is_open() || paused) {
+        if (ui_is_open() || (paused && !step_frame)) {
             if (adev) SDL_PauseAudioDevice(adev, 1);
             if (ui_is_open()) ui_draw((double)(SDL_GetPerformanceCounter() - t0) / freq);
             else { static uint16_t lay[640 * 960]; uint32_t ena = (uint32_t)gpu_layers(lay), dir = (uint32_t)gpu_layers_direct();
@@ -369,8 +425,13 @@ int main(int argc, char **argv) {
             next = (double)(SDL_GetPerformanceCounter() - t0) / freq; aud_r = g_aud_w;
             continue;
         }
-        if (adev) SDL_PauseAudioDevice(adev, 0);
+        if (adev) SDL_PauseAudioDevice(adev, speed_pct < 100 || step_frame);   /* slow motion and frame steps: no sound */
+        step_frame = 0;
         update_input();
+        {   /* test hook: PH_SHOTAT=<frame>,<frame>,... saves screenshots at those frames */
+            static const char *sa = (const char *)-1; if (sa == (const char *)-1) sa = getenv("PH_SHOTAT");
+            if (sa && *sa && frames == atol(sa)) { want_shot = 1; sa = strchr(sa, ','); if (sa) sa++; }
+        }
         if (want_shot == 1) { want_shot = 0; vkr_request_screenshot(); }
         if (want_shot == 2) want_shot = 1;     /* from the menu: next frame, without the menu on it */
         if (emu_run_frame() < 0) break;
@@ -379,7 +440,8 @@ int main(int argc, char **argv) {
         if (frames % 300 == 299 && emu_nv_dirty()) nv_save();
         frames++; fps_n++;
         double t = (double)(SDL_GetPerformanceCounter() - t0) / freq;
-        next += 1.0 / 60.0;
+        next += 1.0 / 60.0 * 100.0 / speed_pct;
+        if (speed_pct < 100) aud_r = g_aud_w;   /* drop the sound made while slowed down */
         if (next > t) SDL_Delay((Uint32)((next - t) * 1000.0)); else if (t - next > 0.25) next = t;
         if (t - fps_t >= 1.0) {
             char title[160]; if (emu_block_count() > 0) snprintf(title, sizeof title, T2("Planet Harriers - Recomp   [%ld fps, %s, %d bloques recompilados]   F10/L3+R3: opciones", "Planet Harriers - Recomp   [%ld fps, %s, %d recompiled blocks]   F10/L3+R3: options"), fps_n, vkr_device_name(), emu_block_count());

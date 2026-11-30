@@ -287,3 +287,59 @@ int emu_builder_dump(const char *dir) {
     }
     return ok ? 0 : -1;
 }
+
+/* ---------------- save states ---------------- */
+#include "state.h"
+#include "state_io.h"
+#include "hikaru_cp.h"
+#include "gpu.h"
+#include "aica.h"
+static void machine_state(StateIO *s) {
+    Machine keep = M;
+    ST(s, M);
+    M.bios = keep.bios; M.user1 = keep.user1; M.user2 = keep.user2; M.ram[0] = keep.ram[0]; M.ram[1] = keep.ram[1]; M.shared = keep.shared;
+    M.aica_ram[0] = keep.aica_ram[0]; M.aica_ram[1] = keep.aica_ram[1]; M.aica[0] = keep.aica[0]; M.aica[1] = keep.aica[1]; M.log = keep.log;
+    M.cpu[0].machine = keep.cpu[0].machine; M.cpu[1].machine = keep.cpu[1].machine; M.cpu[0].trace = keep.cpu[0].trace; M.cpu[1].trace = keep.cpu[1].trace;
+    M.log_unmapped = keep.log_unmapped;
+    st_io(s, M.ram[0], 0x2000000); st_io(s, M.ram[1], 0x2000000); st_io(s, M.shared, 0x400000);
+    for (int i = 0; i < 2; i++) {
+        st_io(s, M.aica_ram[i], 0x800000);
+        Aica *a = M.aica[i], ak = *a;
+        ST(s, *a);
+        a->ram = ak.ram; a->rcount = ak.rcount; a->pchist = ak.pchist;
+        a->arm.ctx = ak.arm.ctx; a->arm.read32 = ak.arm.read32; a->arm.read16 = ak.arm.read16; a->arm.read8 = ak.arm.read8;   /* code addresses differ per run */
+        a->arm.write32 = ak.arm.write32; a->arm.write16 = ak.arm.write16; a->arm.write8 = ak.arm.write8; a->arm.fiq_ack = ak.arm.fiq_ack;
+    }
+    ST(s, t_slice); ST(s, next_vbl); ST(s, audio_t); ST(s, booted); ST(s, exec_reset_done);
+    gpu_state(s); mie_state(s); crypt_state(s);
+}
+static const char *build_id(void) {
+    /* state format 1 + the sizes of what is saved as it is in memory: Windows and Linux builds of one version share states */
+    static char id[64]; snprintf(id, sizeof id, "PH1 M%u C%u A%u G%u P%u", (unsigned)sizeof(Machine), (unsigned)sizeof(Cpu), (unsigned)sizeof(Aica),
+                                 (unsigned)sizeof(Gpu), (unsigned)sizeof(CpState));
+    return id;
+}
+int emu_save_state_f(FILE *f) {
+    StateIO *s = st_open(f, 0, build_id());
+    machine_state(s);
+    return st_close(s);
+}
+int emu_load_state_f(FILE *f) {
+    StateIO *s = st_open(f, 1, build_id());
+    int err = st_close_if_bad(s);
+    if (err) return err;
+    machine_state(s);
+    err = st_close(s);
+    blk_invalidate_all();
+    return err;
+}
+int emu_save_state(const char *path) {
+    FILE *f = fopen(path, "wb"); if (!f) return -1;
+    int r = emu_save_state_f(f); if (fclose(f)) r = -1;
+    if (r) remove(path);
+    return r;
+}
+int emu_load_state(const char *path) {
+    FILE *f = fopen(path, "rb"); if (!f) return -1;
+    int r = emu_load_state_f(f); fclose(f); return r;
+}

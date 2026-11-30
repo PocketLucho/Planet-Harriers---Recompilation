@@ -164,7 +164,8 @@ static void sv_lerp(SV *o, const SV *a, const SV *b, float t) {
 void sr_render(const CpState *s) {
     uint8_t cr = 0, cg = 0, cb = 0;
     if (s->has_clear) { cr = s->clear_color & 255; cg = (s->clear_color >> 8) & 255; cb = (s->clear_color >> 16) & 255; }
-    for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) { zb[y][x] = 1e30f; cov[y][x] = 0; fb[y][x][0] = cr; fb[y][x][1] = cg; fb[y][x][2] = cb; }
+    uint8_t c0 = s->has_clear && ((s->clear_color >> 24) & 1);   /* opaque 191 background: hides the layers behind */
+    for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) { zb[y][x] = 1e30f; cov[y][x] = c0; fb[y][x][0] = cr; fb[y][x][1] = cg; fb[y][x][2] = cb; }
     const float nearw = 0.01f;
     unsigned groups = 0; for (int i = 0; i < s->ntris; i++) groups |= 1u << (s->tris[i].view.dfunc & 7);
     int first = 1;

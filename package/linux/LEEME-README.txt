@@ -37,5 +37,9 @@ EN  1. Copy your MAME romset pharrier.zip to the "roms" folder (with the BIOS ep
 
 Mando / gamepad: left stick or d-pad, A/RT shot, X/B/LT missile, Y bomb, LB/RB view change.
 Teclas / keys: 5 coin, 1 start, arrows stick, Z shot, X missile, C bomb, A/S view change,
-F2 test, F1 service, P pause, Esc/F10 menu, F11 fullscreen, F12 screenshot.
+F2 test, F1 service, P pause, Esc/F10 menu, F11 fullscreen, F12 screenshot,
+F5 save state, F8 load state, F6 slow motion, F7 one frame (paused).
+Mando / gamepad extra: Back+RB screenshot, Back+LB slow motion, Back+X / Back+Y save / load state.
+Raton / mouse (menu > Controles): position = stick, left shot, right missile, middle bomb.
+Estados / states: 'estados' folder, 4 slots; shared by the Windows and Linux builds of one version.
 Ajustes / settings: pharrier.ini next to the program (or ~/.config/pharrier-recomp if it is read-only).

@@ -19,6 +19,20 @@
 * **País**: Japón / EE. UU. / Exportación / Australia / Corea (byte 5 de la EEPROM del MIE). Con un chip en
   blanco se escriben los ajustes de fábrica antes de que la BIOS lo lea.
 
+## Novedades (30 de noviembre de 2026)
+
+* **Logos con fondo blanco**: el bit 24 de la orden 191 (color de fondo) dice que el fondo es opaco y tapa las
+  capas 2D colocadas detrás del 3D (1B8). Los logos guardan el cuadro blanco de "Produced and Created by" en la
+  capa 2 detrás de un fondo azul oscuro hasta que lo necesitan; lo ignorábamos y se veía desde el principio.
+* **Estados guardados**: `state.c`, 4 ranuras (F5 / F8, Back+X / Back+Y, menú). Se guarda toda la máquina
+  (unos 35 MB comprimidos); el formato depende solo del tamaño de las estructuras, así que sirven en Windows y
+  Linux con la misma versión. Probado: cargar un estado y seguir da la misma RAM que la partida original
+  (salvo una palabra de la RAM del SH-4 secundario).
+* **Cámara lenta** 100/50/25/10 % (F6, Back+LB, menú) y avance de un fotograma en pausa (F7).
+* **Ratón**: la posición mueve la palanca; botones izquierdo, derecho y central = disparo, misil y bomba.
+* **Capturas**: además de F12 y el menú, Back+RB en el mando.
+* Shader: el ajuste de coordenadas de textura ya no usa `/` ni `%` con negativos (indefinidos en GLSL).
+
 ## Novedades (noviembre de 2026, segunda versión)
 
 * **Enemigos**: no aparecían porque el registro de longitud de la DMA de texturas (`15000010`) se quedaba a
@@ -68,6 +82,8 @@
   usando cabeceras de textura con el formato anterior. Causa sin localizar.
 * Sesgo de profundidad (101) sin aplicar: calcomanías, halos y estrellas pueden parpadear.
 * Desplazamiento de texturas (0D1) y modos U de combinación texel/material sin aplicar.
+* **Árboles de la fase 1 y efecto que se queda fijo (fase de lava)**: no se reproducen en el entorno de
+  pruebas (lavapipe). Pendiente de un estado guardado justo antes del fallo.
 * La sombra del jugador usa el patrón de puntos 501; su color aún no es el correcto.
 * Arranque con la BIOS real: se queda esperando tras las comprobaciones; se usa siempre el arranque HLE.
 * Cobertura de bloques: fases 4 y 5, final y menú de test aún sin recorrer (el intérprete los cubre).

@@ -19,6 +19,8 @@
 #include "ph_input.h"
 #include "swrender.h"
 #include "ui.h"
+#include "state.h"
+#include <math.h>
 #ifndef PH_VERSION
 #define PH_VERSION "0.2"
 #endif
@@ -29,6 +31,7 @@ void gfx_vk_redraw(const uint16_t *lay, uint32_t ena, uint32_t direct);
 
 static HWND hwnd; static int running = 1, fullscreen, want_settings, want_shot, paused, want_menu, want_restart, restart_launcher;
 static int ui_q[32], ui_qn;   /* menu keys from the window procedure */
+static int speed_pct = 100, step_frame, want_save_state, want_load_state;   /* slow motion (not saved), frame step, states (done in the main loop) */
 static char status_msg[256]; static double status_until;
 
 /* ---- audio: waveOut fed from the emulator ring (44.1 kHz stereo, 1024-sample blocks) ---- */
@@ -116,6 +119,10 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (w == VK_F11 && !(l & 0x40000000)) toggle_fullscreen_saved();
         if ((int)w == g_set.keys[ACT_PAUSE] && !(l & 0x40000000)) paused = !paused;
         if (w == VK_F12 && !(l & 0x40000000)) want_shot = 1;
+        if (w == VK_F5 && !(l & 0x40000000)) want_save_state = 1;
+        if (w == VK_F8 && !(l & 0x40000000)) want_load_state = 1;
+        if (w == VK_F6 && !(l & 0x40000000)) speed_pct = -speed_pct;   /* stepped in the main loop */
+        if (w == VK_F7 && !(l & 0x40000000) && paused) step_frame = 1;
         if ((int)w == g_set.keys[ACT_COIN] && !(l & 0x40000000)) g_input.coins[0]++;
         if (w < 256) keys[w] = 1;
         return 0;                                   /* also swallows F10 / Alt so the system menu does not activate */
@@ -143,10 +150,31 @@ static void update_input(void) {
         if (p.buttons & 0x0100) p1 |= PH_BTN_VR_L;                             /* LB / RB: view change */
         if (p.buttons & 0x0200) p1 |= PH_BTN_VR_R;
         if (p.buttons & 0x0010) p1 |= PH_BTN_START;                            /* Start */
-        static int back_prev, start_prev; int back = (p.buttons & 0x0020) != 0, start = (p.buttons & 0x0010) != 0;
-        if ((back && start && !(back_prev && start_prev)) || ((p.buttons & 0x00c0) == 0x00c0)) want_menu = 1;   /* Back+Start or L3+R3: menu */
-        else if (back && !back_prev && !start) g_input.coins[0]++;            /* Back: coin */
+        static int back_prev, start_prev, combo; static WORD prevb; int back = (p.buttons & 0x0020) != 0, start = (p.buttons & 0x0010) != 0;
+        WORD down = p.buttons & ~prevb; prevb = p.buttons;
+        if ((back && start && !(back_prev && start_prev)) || ((p.buttons & 0x00c0) == 0x00c0)) { want_menu = 1; combo = 1; }   /* Back+Start or L3+R3: menu */
+        if (back) {   /* Back held: shortcuts, not game input */
+            if (down & 0x0200) { want_shot = 1; combo = 1; }                  /* Back+RB: screenshot */
+            if (down & 0x0100) { speed_pct = -speed_pct; combo = 1; }         /* Back+LB: slow motion */
+            if (down & 0x4000) { want_save_state = 1; combo = 1; }            /* Back+X: save state */
+            if (down & 0x8000) { want_load_state = 1; combo = 1; }            /* Back+Y: load state */
+            p1 = 0; px = py = 0;
+        }
+        if (!back && back_prev) { if (!combo) g_input.coins[0]++; combo = 0; }   /* Back on its own: coin, on release */
         back_prev = back; start_prev = start;
+    }
+    if (g_set.mouse_aim && GetForegroundWindow() == hwnd && !ui_is_open()) {   /* mouse: position = stick, buttons = fire */
+        POINT mp; RECT rc;
+        if (GetCursorPos(&mp) && ScreenToClient(hwnd, &mp) && GetClientRect(hwnd, &rc) && rc.right > 0 && rc.bottom > 0 &&
+            mp.x >= 0 && mp.y >= 0 && mp.x < rc.right && mp.y < rc.bottom) {
+            if (fabsf(px) < 0.2f && fabsf(py) < 0.2f) {
+                px = (2.0f * mp.x / rc.right - 1.0f) * 1.25f; py = -(2.0f * mp.y / rc.bottom - 1.0f) * 1.25f;
+                if (px > 1) px = 1; if (px < -1) px = -1; if (py > 1) py = 1; if (py < -1) py = -1;
+            }
+            if (GetAsyncKeyState(VK_LBUTTON) < 0) p1 |= PH_BTN_SHOT;
+            if (GetAsyncKeyState(VK_RBUTTON) < 0) p1 |= PH_BTN_MISSILE;
+            if (GetAsyncKeyState(VK_MBUTTON) < 0) p1 |= PH_BTN_BOMB;
+        }
     }
     ph_stick_update(&stick, kx, ky, px, py, g_set.stick_speed, g_set.invert_y);
     if (K(ACT_START))   p1 |= PH_BTN_START;
@@ -192,8 +220,27 @@ static void save_screenshot(void) {
     free(rgba);
 }
 
+/* ---- save states (estados\\pharrier_<slot>.phs next to the settings) ---- */
+static UiInfo ui_info;
+static void state_path(int slot, wchar_t *p) { swprintf(p, MAX_PATH, L"%lsestados\\pharrier_%d.phs", settings_dir(), slot); }
+static void slots_scan(void) { for (int i = 1; i <= 4; i++) { wchar_t p[MAX_PATH]; state_path(i, p); ui_info.slot_used[i] = GetFileAttributesW(p) != INVALID_FILE_ATTRIBUTES; } }
+static void state_save(void) {
+    wchar_t d[MAX_PATH], p[MAX_PATH]; swprintf(d, MAX_PATH, L"%lsestados", settings_dir()); CreateDirectoryW(d, 0); state_path(g_set.slot, p);
+    FILE *f = _wfopen(p, L"wb"); int r = f ? emu_save_state_f(f) : -1; if (f && fclose(f)) r = -1; if (r && f) _wremove(p);
+    snprintf(status_msg, sizeof status_msg, r ? T2("No se pudo guardar el estado %d", "Could not save state %d") : T2("Estado %d guardado", "State %d saved"), g_set.slot);
+    slots_scan();
+}
+static void state_load(void) {
+    wchar_t p[MAX_PATH]; state_path(g_set.slot, p);
+    FILE *f = _wfopen(p, L"rb"); int r = f ? emu_load_state_f(f) : -1; if (f) fclose(f);
+    if (!r) { snprintf(status_msg, sizeof status_msg, T2("Estado %d cargado", "State %d loaded"), g_set.slot); aud_r = g_aud_w; }
+    else if (r == -1) snprintf(status_msg, sizeof status_msg, T2("La ranura %d está vacía", "Slot %d is empty"), g_set.slot);
+    else if (r == -2) snprintf(status_msg, sizeof status_msg, T2("El estado %d es de otra versión del programa", "State %d is from another version of the program"), g_set.slot);
+    else snprintf(status_msg, sizeof status_msg, T2("El estado %d está dañado: reinicia la máquina", "State %d is damaged: reset the machine"), g_set.slot);
+}
+
 /* ---- menus (ui.c) ---- */
-static UiOptions uo; static UiInfo ui_info; static char rom_name[128], gpu_name[128];
+static UiOptions uo; static char rom_name[128], gpu_name[128];
 static const char *bind_es[10] = { "Disparo", "Misil", "Bomba", "Vista izquierda", "Vista derecha", "Moneda", "Start", "Test", "Servicio", "Pausa" };
 static const char *bind_en[10] = { "Shot", "Missile", "Bomb", "View left", "View right", "Coin", "Start", "Test", "Service", "Pause" };
 static const int bind_id[10] = { ACT_SHOT, ACT_MISSILE, ACT_BOMB, ACT_VR_L, ACT_VR_R, ACT_COIN, ACT_START, ACT_TEST, ACT_SERVICE, ACT_PAUSE };
@@ -204,7 +251,8 @@ static void key_name(int vk, char *out, int n) {
 }
 static void ui_show(int screen) {
     uo.scale = g_set.scale; uo.wide = g_set.wide; uo.pillarbox = g_set.pillarbox; uo.backface_cull = g_set.cull; uo.msaa = g_set.msaa; uo.fullscreen = fullscreen; uo.stick_speed = g_set.stick_speed;
-    uo.pad_mode = g_set.pad_mode; uo.invert_y = g_set.invert_y; uo.lang = g_set.lang; uo.region = emu_region(); uo.show_launcher = g_set.launcher;
+    uo.pad_mode = g_set.pad_mode; uo.invert_y = g_set.invert_y; uo.lang = g_set.lang; uo.region = emu_region(); uo.show_launcher = g_set.launcher; uo.mouse_aim = g_set.mouse_aim; uo.slot = g_set.slot; uo.speed = speed_pct;
+    slots_scan();
     ui_info.version = PH_VERSION; ui_info.platform = "Windows"; ui_info.rom = rom_name; ui_info.lang_en = ph_lang_en;
     snprintf(gpu_name, sizeof gpu_name, "%s", vkr_device_name()); ui_info.gpu = gpu_name;
     ui_info.blocks = emu_block_count(); ui_info.msaa_gpu = vkr_msaa();
@@ -214,7 +262,7 @@ static void ui_show(int screen) {
     ui_qn = 0; ui_open(screen, &uo, &ui_info);
 }
 static void ui_apply(int r) {
-    g_set.stick_speed = uo.stick_speed; g_set.pad_mode = uo.pad_mode; g_set.invert_y = uo.invert_y; g_set.lang = uo.lang; g_set.launcher = uo.show_launcher;
+    g_set.stick_speed = uo.stick_speed; g_set.pad_mode = uo.pad_mode; g_set.invert_y = uo.invert_y; g_set.lang = uo.lang; g_set.launcher = uo.show_launcher; g_set.mouse_aim = uo.mouse_aim; g_set.slot = uo.slot; speed_pct = uo.speed;
     if (r == UI_VIDEO) { g_set.scale = uo.scale; g_set.wide = uo.wide; g_set.pillarbox = uo.pillarbox; vkr_set_pillarbox(g_set.pillarbox); g_set.cull = uo.backface_cull; g_gfx_backface_cull = g_set.cull; g_set.msaa = uo.msaa; vkr_reconfigure(g_set.scale, g_set.wide, g_set.msaa); ui_info.msaa_gpu = vkr_msaa(); }
     if (r == UI_FULLSCREEN && !!uo.fullscreen != !!fullscreen) toggle_fullscreen();
     g_set.fullscreen = fullscreen;
@@ -334,6 +382,8 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE hp, LPSTR cmd, int show) {
                 case UI_NONE: case UI_START: case UI_RESUME: break;
                 case UI_QUIT: running = 0; break;
                 case UI_SCREENSHOT: want_shot = 2; break;
+                case UI_SAVESTATE: want_save_state = 1; break;
+                case UI_LOADSTATE: want_load_state = 1; break;
                 case UI_RESET: want_restart = 1; restart_launcher = -1; running = 0; break;
                 case UI_LAUNCHER: want_restart = 1; restart_launcher = 1; running = 0; break;
                 case UI_REGION: ui_apply(r); want_restart = 1; restart_launcher = -1; running = 0; break;
@@ -373,8 +423,14 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE hp, LPSTR cmd, int show) {
             aud_r = g_aud_w;
             continue;
         }
+        if (speed_pct < 0) {   /* F6 / Back+LB: next speed */
+            speed_pct = -speed_pct; speed_pct = speed_pct >= 100 ? 50 : speed_pct >= 50 ? 25 : speed_pct >= 25 ? 10 : 100;
+            snprintf(status_msg, sizeof status_msg, T2("Velocidad %d %%", "Speed %d %%"), speed_pct);
+        }
+        if (want_save_state) { want_save_state = 0; state_save(); }
+        if (want_load_state) { want_load_state = 0; state_load(); }
         static int was_paused;
-        if (paused) {                                /* P: pause (audio stopped, last image stays) */
+        if (paused && !step_frame) {                                /* P: pause (audio stopped, last image stays) */
             if (!was_paused) { was_paused = 1; if (audio_on) waveOutPause(wo); SetWindowTextW(hwnd, T2(L"Planet Harriers - Recomp   [PAUSA]   P: continuar", L"Planet Harriers - Recomp   [PAUSED]   P: resume")); }
             Sleep(15);
             continue;
@@ -383,6 +439,9 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE hp, LPSTR cmd, int show) {
             was_paused = 0; if (audio_on) waveOutRestart(wo);
             QueryPerformanceCounter(&now); next = (double)(now.QuadPart - t0.QuadPart) / freq.QuadPart; aud_r = g_aud_w;
         }
+        {   static int muted; int m = speed_pct < 100 || step_frame;   /* slow motion and frame steps: no sound */
+            if (m != muted && audio_on) { if (m) waveOutPause(wo); else waveOutRestart(wo); } muted = m; }
+        step_frame = 0;
         update_input();
         if (want_shot == 1) { want_shot = 0; vkr_request_screenshot(); }
         if (want_shot == 2) want_shot = 1;           /* from the menu: next frame, without the menu on it */
@@ -393,7 +452,8 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE hp, LPSTR cmd, int show) {
         frames++; fps_n++;
         QueryPerformanceCounter(&now);
         double t = (double)(now.QuadPart - t0.QuadPart) / freq.QuadPart;
-        next += frame_s;
+        next += frame_s * 100.0 / speed_pct;
+        if (speed_pct < 100) aud_r = g_aud_w;        /* drop the sound made while slowed down */
         if (next > t) { DWORD ms = (DWORD)((next - t) * 1000.0); if (ms) Sleep(ms); }
         else if (t - next > 0.25) next = t;          /* too slow: don't try to catch up forever */
         if (status_msg[0] && status_until == 0) status_until = t + 4.0;

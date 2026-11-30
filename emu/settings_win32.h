@@ -24,6 +24,8 @@ typedef struct {
     int invert_y;       /* 1 = up and down swapped (flight-stick style) */
     int lang;           /* interface language: 0 follow Windows, 1 Spanish, 2 English */
     int launcher;       /* show the launcher at start */
+    int mouse_aim;      /* the mouse moves the stick, its buttons fire */
+    int slot;           /* save-state slot 1..4 */
     int region;         /* country written to the EEPROM: 0 Japan, 1 USA, 2 Export, 3 Australia, 4 Korea */
     int keys[ACT_N];    /* virtual-key codes */
 } Settings;

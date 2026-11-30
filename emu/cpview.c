@@ -24,7 +24,7 @@ int main(int argc, char **argv) {
     if (slave) s.slave_ram = load(slave, 0x2000000);
     if (logp) s.log = fopen(logp, "w");
     cp_frame(&s, pc, 2000000);
-    fprintf(stderr, "steps=%ld tris=%d unknown=%ld running=%d pc=%08x\n", s.steps, s.ntris, s.unknown_ops, s.running, s.pc);
+    fprintf(stderr, "steps=%ld tris=%d unknown=%ld running=%d pc=%08x\n", (long)s.steps, s.ntris, (long)s.unknown_ops, s.running, s.pc);
     for (int i = 0; i < 0x200; i++) if (s.opcount[i]) fprintf(stderr, "%03x:%u ", i, s.opcount[i]);
     fprintf(stderr, "\n");
     sr_render(&s);

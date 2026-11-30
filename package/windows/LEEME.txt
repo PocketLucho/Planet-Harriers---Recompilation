@@ -33,8 +33,12 @@ Teclas por defecto
   Flechas  palanca      Z disparo      X misil (lock-on)      C bomba      A / S cambio de vista
   F2 test (entra al menu de servicio y confirma)   F1 service (mueve el cursor)
   P pausa   Esc / F10 MENU   F9 teclas   F11 pantalla completa   F12 captura
+  F5 guardar estado   F8 cargar estado   F6 camara lenta (100/50/25/10 %)   F7 en pausa: un fotograma
+Raton (Controles > Apuntar con el raton): la posicion mueve la palanca, izq. disparo, der. misil, central bomba.
 Mando XInput: stick izquierdo o cruceta = palanca, A/RT disparo, X/B/LT misil, Y bomba,
-  LB/RB cambio de vista, Start start, Back moneda, Back+Start menu.
+  LB/RB cambio de vista, Start start, Back moneda, Back+Start menu, Back+RB captura,
+  Back+LB camara lenta, Back+X guardar estado, Back+Y cargar estado.
+Estados: carpeta 'estados', 4 ranuras (se elige en el menu). Sirven para esta version, en Windows y Linux.
 
 Si actualizas desde una version anterior, vuelve a ejecutar CONSTRUIR_JUEGO.bat: la lista de
 codigo a recompilar ahora incluye el de los enemigos.
