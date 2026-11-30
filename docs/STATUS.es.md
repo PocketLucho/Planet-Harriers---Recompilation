@@ -31,6 +31,13 @@
 * **Cámara lenta** 100/50/25/10 % (F6, Back+LB, menú) y avance de un fotograma en pausa (F7).
 * **Ratón**: la posición mueve la palanca; botones izquierdo, derecho y central = disparo, misil y bomba.
 * **Capturas**: además de F12 y el menú, Back+RB en el mando.
+* **Sincronización de Vulkan**: los pases de render no tenían dependencias externas. Con las capas de validación
+  (comprobación de sincronización) salían lecturas y escrituras sin esperar entre el 3D, las capas 2D, los
+  menús y la copia a la ventana; llvmpipe lo hace todo en orden, las tarjetas AMD no (issues #5 y #8).
+* **Sonido**: el flujo se remuestrea ±1 % para mantener la cola del sistema cerca de 70 ms, en vez de tirar o
+  repetir bloques enteros (chasquidos y cortes tras un fotograma lento; issue #7).
+* El botón Guía del mando ya no abre el menú (Steam lo usa para su menú en la Deck; issue #7).
+* `build_game.sh` funciona en carpetas con espacios en la ruta (tarjetas SD; issue #2).
 * Shader: el ajuste de coordenadas de textura ya no usa `/` ni `%` con negativos (indefinidos en GLSL).
 
 ## Novedades (noviembre de 2026, segunda versión)

@@ -1,6 +1,6 @@
 /* Linux / Steam Deck frontend: SDL2 window + Vulkan, SDL audio, keyboard and gamepad, in-game menu.
  * Usage: ./pharrier [path/to/pharrier.zip]   (default: pharrier.zip next to the program or in roms/)
- * Launcher at start (can be turned off), menu: Esc / F10, or Guide, L3+R3 or Back+Start on the gamepad.
+ * Launcher at start (can be turned off), menu: Esc / F10, or L3+R3 or Back+Start on the gamepad.
  * Settings: pharrier.ini / pharrier.nv / capturas/ next to the program if it is writable,
  * else in $XDG_CONFIG_HOME/pharrier-recomp (~/.config/pharrier-recomp). */
 #include <SDL.h>
@@ -21,6 +21,7 @@
 #include "osd.h"
 #include "ph_input.h"
 #include "ui.h"
+#include "ph_audio.h"
 #include "state.h"
 #include <math.h>
 #ifndef PH_VERSION
@@ -110,21 +111,19 @@ static void update_size(void) { int w, h; SDL_Vulkan_GetDrawableSize(win, &w, &h
 static void set_fullscreen(int on) { SDL_SetWindowFullscreen(win, on ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0); fullscreen = on; update_size(); }
 
 /* ---------------- audio ---------------- */
-static SDL_AudioDeviceID adev; static uint32_t aud_r;
+static SDL_AudioDeviceID adev; static PhAudio aout;
 static void audio_init(void) {
     if (getenv("PH_NOSOUND")) return;
     SDL_AudioSpec want = { 0 }, have; want.freq = 44100; want.format = AUDIO_S16SYS; want.channels = 2; want.samples = 1024;
     adev = SDL_OpenAudioDevice(0, 0, &want, &have, 0);
-    if (adev) { SDL_PauseAudioDevice(adev, 0); aud_r = g_aud_w; }
+    if (adev) { SDL_PauseAudioDevice(adev, 0); aout.r = g_aud_w; }
 }
 static void audio_pump(void) {
     if (!adev) return;
-    if (g_aud_w - aud_r > AUD_N / 2) aud_r = g_aud_w - 4096;
-    uint32_t n = g_aud_w - aud_r;
-    if (SDL_GetQueuedAudioSize(adev) / 4 > 6144) { aud_r += n; return; }   /* running ahead: drop */
-    static int16_t buf[AUD_N * 2];
-    for (uint32_t i = 0; i < n; i++, aud_r++) { buf[i * 2] = g_aud[(aud_r % AUD_N) * 2]; buf[i * 2 + 1] = g_aud[(aud_r % AUD_N) * 2 + 1]; }
-    if (n) SDL_QueueAudio(adev, buf, n * 4);
+    static int16_t buf[4096 * 2];
+    int queued = (int)(SDL_GetQueuedAudioSize(adev) / 4);
+    int n = ph_audio_take(&aout, buf, 4096, queued, 3072);   /* ~70 ms of sound queued */
+    if (n) SDL_QueueAudio(adev, buf, (Uint32)n * 4);
 }
 
 /* ---------------- input ---------------- */
@@ -205,7 +204,7 @@ static void state_save(void) {
 static void state_load(void) {
     char p[PATH_MAX + 64]; state_path(S.slot, p, sizeof p);
     char m[128]; int r = emu_load_state(p);
-    if (!r) { snprintf(m, sizeof m, T2("Estado %d cargado", "State %d loaded"), S.slot); aud_r = g_aud_w; }
+    if (!r) { snprintf(m, sizeof m, T2("Estado %d cargado", "State %d loaded"), S.slot); aout.r = g_aud_w; }
     else if (r == -1) snprintf(m, sizeof m, T2("La ranura %d está vacía", "Slot %d is empty"), S.slot);
     else if (r == -2) snprintf(m, sizeof m, T2("El estado %d es de otra versión del programa", "State %d is from another version of the program"), S.slot);
     else { snprintf(m, sizeof m, T2("El estado %d está dañado: reinicia la máquina", "State %d is damaged: reset the machine"), S.slot); }
@@ -399,7 +398,7 @@ int main(int argc, char **argv) {
                 else if (back && b == SDL_CONTROLLER_BUTTON_X) { state_save(); back_combo = 1; }               /* Back+X / Back+Y: states */
                 else if (back && b == SDL_CONTROLLER_BUTTON_Y) { state_load(); back_combo = 1; }
                 if ((b == SDL_CONTROLLER_BUTTON_LEFTSTICK && PB(SDL_CONTROLLER_BUTTON_RIGHTSTICK)) ||
-                    (b == SDL_CONTROLLER_BUTTON_RIGHTSTICK && PB(SDL_CONTROLLER_BUTTON_LEFTSTICK)) || b == SDL_CONTROLLER_BUTTON_GUIDE ||
+                    (b == SDL_CONTROLLER_BUTTON_RIGHTSTICK && PB(SDL_CONTROLLER_BUTTON_LEFTSTICK)) ||   /* not Guide: Steam keeps it for its overlay */
                     (b == SDL_CONTROLLER_BUTTON_START && PB(SDL_CONTROLLER_BUTTON_BACK)) || (b == SDL_CONTROLLER_BUTTON_BACK && PB(SDL_CONTROLLER_BUTTON_START)))
                     { back_combo = 1; ui_show(UI_SCREEN_PAUSE); }
             } else if (e.type == SDL_CONTROLLERBUTTONUP && e.cbutton.button == SDL_CONTROLLER_BUTTON_BACK) {
@@ -422,7 +421,7 @@ int main(int argc, char **argv) {
                 if (sp && ui_is_open() && ++shot_n == 20) { vkr_request_screenshot(); gfx_vk_redraw((uint16_t[640*960]){0}, 0, 0); }
                 if (sp && vkr_screenshot_ready()) { int w, h; vkr_size(&w, &h); uint8_t *px = malloc((size_t)w * h * 4); vkr_take_screenshot(px); sr_png_rgba(sp, px, w, h); free(px); } }
             SDL_Delay(16);
-            next = (double)(SDL_GetPerformanceCounter() - t0) / freq; aud_r = g_aud_w;
+            next = (double)(SDL_GetPerformanceCounter() - t0) / freq; aout.r = g_aud_w;
             continue;
         }
         if (adev) SDL_PauseAudioDevice(adev, speed_pct < 100 || step_frame);   /* slow motion and frame steps: no sound */
@@ -441,7 +440,7 @@ int main(int argc, char **argv) {
         frames++; fps_n++;
         double t = (double)(SDL_GetPerformanceCounter() - t0) / freq;
         next += 1.0 / 60.0 * 100.0 / speed_pct;
-        if (speed_pct < 100) aud_r = g_aud_w;   /* drop the sound made while slowed down */
+        if (speed_pct < 100) aout.r = g_aud_w;   /* drop the sound made while slowed down */
         if (next > t) SDL_Delay((Uint32)((next - t) * 1000.0)); else if (t - next > 0.25) next = t;
         if (t - fps_t >= 1.0) {
             char title[160]; if (emu_block_count() > 0) snprintf(title, sizeof title, T2("Planet Harriers - Recomp   [%ld fps, %s, %d bloques recompilados]   F10/L3+R3: opciones", "Planet Harriers - Recomp   [%ld fps, %s, %d recompiled blocks]   F10/L3+R3: options"), fps_n, vkr_device_name(), emu_block_count());

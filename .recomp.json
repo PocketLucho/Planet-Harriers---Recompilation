@@ -1,0 +1,14 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Planet Harriers",
+  "wikidata": "Q16323079",
+  "system": "Arcade",
+  "type": "recomp",
+  "status": "playable",
+  "targets": ["Windows", "Linux"],
+  "approach": "Static recompilation of the two SH-4 CPUs (Sega Hikaru) to C, built on the player's machine from their own ROM; Vulkan renderer.",
+  "original": {"region": "", "revision": "", "serial": "", "sha1": ""},
+  "maintainers": ["PocketLucho"],
+  "links": ["https://github.com/PocketLucho/Planet-Harriers---Recompilation"],
+  "notes": "Needs the MAME romset pharrier.zip and the Hikaru BIOS (hikaru.zip). No game code or data is distributed."
+}

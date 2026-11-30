@@ -19,6 +19,7 @@
 #include "ph_input.h"
 #include "swrender.h"
 #include "ui.h"
+#include "ph_audio.h"
 #include "state.h"
 #include <math.h>
 #ifndef PH_VERSION
@@ -37,22 +38,21 @@ static char status_msg[256]; static double status_until;
 /* ---- audio: waveOut fed from the emulator ring (44.1 kHz stereo, 1024-sample blocks) ---- */
 #define AB_N 12
 #define AB_LEN 1024
-static HWAVEOUT wo; static WAVEHDR whdr[AB_N]; static int16_t abuf[AB_N][AB_LEN * 2]; static uint32_t aud_r; static int audio_on;
+static HWAVEOUT wo; static WAVEHDR whdr[AB_N]; static int16_t abuf[AB_N][AB_LEN * 2]; static PhAudio aout; static int audio_on;
 static void audio_init(void) {
     WAVEFORMATEX f = { WAVE_FORMAT_PCM, 2, 44100, 44100 * 4, 4, 16, 0 };
     if (getenv("PH_NOSOUND") || waveOutOpen(&wo, WAVE_MAPPER, &f, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR) return;
     for (int i = 0; i < AB_N; i++) { whdr[i].lpData = (LPSTR)abuf[i]; whdr[i].dwBufferLength = AB_LEN * 4; waveOutPrepareHeader(wo, &whdr[i], sizeof whdr[i]); whdr[i].dwFlags |= WHDR_DONE; }
-    aud_r = g_aud_w; audio_on = 1;
+    aout.r = g_aud_w; audio_on = 1;
 }
 static void audio_pump(void) {
     if (!audio_on) return;
     int queued = 0; for (int i = 0; i < AB_N; i++) if (!(whdr[i].dwFlags & WHDR_DONE)) queued++;
-    if (g_aud_w - aud_r > AUD_N / 2) aud_r = g_aud_w - AB_LEN * 4;        /* fell far behind: resync */
-    while (g_aud_w - aud_r >= AB_LEN) {
-        if (queued >= AB_N - 2) { aud_r += AB_LEN; continue; }           /* emulation running ahead: drop a block */
+    for (;;) {
         int k = -1; for (int i = 0; i < AB_N; i++) if (whdr[i].dwFlags & WHDR_DONE) { k = i; break; }
-        if (k < 0) break;
-        for (int i = 0; i < AB_LEN; i++, aud_r++) { abuf[k][i * 2] = g_aud[(aud_r % AUD_N) * 2]; abuf[k][i * 2 + 1] = g_aud[(aud_r % AUD_N) * 2 + 1]; }
+        if (k < 0 || g_aud_w - aout.r < AB_LEN + AB_LEN / 50 + 2) break;   /* enough for a full block even read 1 % fast */
+        int n = ph_audio_take(&aout, abuf[k], AB_LEN, queued * AB_LEN, 3072);   /* ~70 ms of sound queued */
+        if (n < AB_LEN) { if (n) memset(abuf[k] + n * 2, 0, (AB_LEN - n) * 4); if (!n) break; }
         whdr[k].dwFlags &= ~WHDR_DONE;
         waveOutWrite(wo, &whdr[k], sizeof whdr[k]); queued++;
     }
@@ -233,7 +233,7 @@ static void state_save(void) {
 static void state_load(void) {
     wchar_t p[MAX_PATH]; state_path(g_set.slot, p);
     FILE *f = _wfopen(p, L"rb"); int r = f ? emu_load_state_f(f) : -1; if (f) fclose(f);
-    if (!r) { snprintf(status_msg, sizeof status_msg, T2("Estado %d cargado", "State %d loaded"), g_set.slot); aud_r = g_aud_w; }
+    if (!r) { snprintf(status_msg, sizeof status_msg, T2("Estado %d cargado", "State %d loaded"), g_set.slot); aout.r = g_aud_w; }
     else if (r == -1) snprintf(status_msg, sizeof status_msg, T2("La ranura %d está vacía", "Slot %d is empty"), g_set.slot);
     else if (r == -2) snprintf(status_msg, sizeof status_msg, T2("El estado %d es de otra versión del programa", "State %d is from another version of the program"), g_set.slot);
     else snprintf(status_msg, sizeof status_msg, T2("El estado %d está dañado: reinicia la máquina", "State %d is damaged: reset the machine"), g_set.slot);
@@ -394,7 +394,7 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE hp, LPSTR cmd, int show) {
             if (!ui_is_open() || !running) {
                 vkr_ui_upload(0, 0, 0); memset(keys, 0, sizeof keys); want_menu = 0;
                 if (audio_on) waveOutRestart(wo);
-                QueryPerformanceCounter(&now); next = (double)(now.QuadPart - t0.QuadPart) / freq.QuadPart; aud_r = g_aud_w;
+                QueryPerformanceCounter(&now); next = (double)(now.QuadPart - t0.QuadPart) / freq.QuadPart; aout.r = g_aud_w;
                 continue;
             }
             QueryPerformanceCounter(&now); ui_draw((double)(now.QuadPart - t0.QuadPart) / freq.QuadPart);
@@ -420,7 +420,7 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE hp, LPSTR cmd, int show) {
             if (audio_on) waveOutRestart(wo);
             memset(keys, 0, sizeof keys);
             QueryPerformanceCounter(&now); next = (double)(now.QuadPart - t0.QuadPart) / freq.QuadPart;
-            aud_r = g_aud_w;
+            aout.r = g_aud_w;
             continue;
         }
         if (speed_pct < 0) {   /* F6 / Back+LB: next speed */
@@ -437,7 +437,7 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE hp, LPSTR cmd, int show) {
         }
         if (was_paused) {
             was_paused = 0; if (audio_on) waveOutRestart(wo);
-            QueryPerformanceCounter(&now); next = (double)(now.QuadPart - t0.QuadPart) / freq.QuadPart; aud_r = g_aud_w;
+            QueryPerformanceCounter(&now); next = (double)(now.QuadPart - t0.QuadPart) / freq.QuadPart; aout.r = g_aud_w;
         }
         {   static int muted; int m = speed_pct < 100 || step_frame;   /* slow motion and frame steps: no sound */
             if (m != muted && audio_on) { if (m) waveOutPause(wo); else waveOutRestart(wo); } muted = m; }
@@ -453,7 +453,7 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE hp, LPSTR cmd, int show) {
         QueryPerformanceCounter(&now);
         double t = (double)(now.QuadPart - t0.QuadPart) / freq.QuadPart;
         next += frame_s * 100.0 / speed_pct;
-        if (speed_pct < 100) aud_r = g_aud_w;        /* drop the sound made while slowed down */
+        if (speed_pct < 100) aout.r = g_aud_w;        /* drop the sound made while slowed down */
         if (next > t) { DWORD ms = (DWORD)((next - t) * 1000.0); if (ms) Sleep(ms); }
         else if (t - next > 0.25) next = t;          /* too slow: don't try to catch up forever */
         if (status_msg[0] && status_until == 0) status_until = t + 4.0;

@@ -32,7 +32,7 @@ else
         tar -xJf builder/zig/zig.tar.xz -C builder/zig || fail "No se pudo descomprimir Zig." "Could not unpack Zig."
         rm -f builder/zig/zig.tar.xz
     fi
-    CC="$PWD/$ZIGDIR/zig cc"
+    CC="$ZIGDIR/zig cc"   # relative: the folder may have spaces in its path (SD card "Steam Deck" mounts)
 fi
 say "Compilador: $CC" "Compiler: $CC"
 
@@ -48,6 +48,7 @@ compile_all() {  # out: compiles builder/gen/*.c + the module glue in parallel a
     local out="$1"
     mkdir -p builder/obj
     export CFLAGS CC
+    # relative paths only, so a folder with spaces in its path works (the script runs from the package folder)
     ls builder/gen/*.c builder/sdk/blk_module_game.c | xargs -P "$JOBS" -I{} sh -c 'o=builder/obj/$(basename "{}" .c).o; $CC $CFLAGS -c "{}" -o "$o" || { echo "cc {} failed" >&2; exit 255; }' \
         || return 1
     $CC -shared -o "$out" builder/obj/*.o -lm -s

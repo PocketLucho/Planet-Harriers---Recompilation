@@ -251,7 +251,14 @@ static int make_pass(void) {
     VkAttachmentReference cref = { 0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL }, dref = { 1, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL },
                           rref = { 2, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL };
     VkSubpassDescription sub = { 0, VK_PIPELINE_BIND_POINT_GRAPHICS, 0, 0, 1, &cref, V.msaa > 1 ? &rref : 0, &dref, 0, 0 };
-    VkRenderPassCreateInfo rpi = { VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO, 0, 0, V.msaa > 1 ? 3u : 2u, att, 1, &sub, 0, 0 };
+    /* Each frame runs several passes on the same images (3D, then the 2D layers and menus, then copies to the
+       window or a screenshot). Without explicit dependencies the GPU may start one before the previous has finished
+       writing: llvmpipe runs everything in order, AMD cards showed stale or black areas (the validation layer's
+       synchronisation checks report these hazards). Full barriers in and out of every pass; the cost is nil here. */
+    const VkPipelineStageFlags all = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+    const VkAccessFlags rw = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+    VkSubpassDependency dep[2] = { { VK_SUBPASS_EXTERNAL, 0, all, all, rw, rw, 0 }, { 0, VK_SUBPASS_EXTERNAL, all, all, rw, rw, 0 } };
+    VkRenderPassCreateInfo rpi = { VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO, 0, 0, V.msaa > 1 ? 3u : 2u, att, 1, &sub, 2, dep };
     CHECK(vkCreateRenderPass(V.dev, &rpi, 0, &V.rp));
     /* the same pass going on with what the first one left (compatible: same pipelines and framebuffer) */
     att[0].loadOp = VK_ATTACHMENT_LOAD_OP_LOAD; att[0].initialLayout = V.msaa > 1 ? VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL : VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
