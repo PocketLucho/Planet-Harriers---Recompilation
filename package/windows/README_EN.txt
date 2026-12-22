@@ -22,7 +22,7 @@ The launcher shows at start (Start game / Settings / Quit); it can be turned off
 Settings > System. In game, Esc or F10 (or Back+Start / L3+R3 on the gamepad) open the pause menu:
 Game (resume, reset, screenshot, back to the launcher, quit), Video (internal resolution 1x-8x,
 MSAA, 16:9 widescreen, clean widescreen edges, hide back faces, fullscreen, Vulkan or DirectX 11 graphics, automatic quality), Controls (gamepad,
-key stick speed, invert up/down) and System (country, language, launcher at start).
+key stick speed, invert up/down) and System (country, free play, language, launcher at start).
 Graphics: applies on restart; if one cannot start the other is used (DirectX 11 often runs better on
 older Intel graphics). Automatic quality: in the first game it measures the speed and, if it runs slow,
 turns MSAA off and lowers the internal resolution (2x, then 1x).

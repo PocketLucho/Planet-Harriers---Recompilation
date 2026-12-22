@@ -16,6 +16,7 @@ typedef struct {
     int slot;                                   /* save-state slot 1..4 */
     int speed;                                  /* game speed in percent: 100, 50, 25, 10 (slow motion) */
     int gfx;                                    /* renderer: 0 Vulkan, 1 DirectX 11 (on restart); -1 = no choice (Linux) */
+    int free_play;                              /* the board's coin setting FREE PLAY (read at boot) */
     int auto_quality;                           /* 1 = measure the speed in the next game and lower MSAA / resolution */
 } UiOptions;
 

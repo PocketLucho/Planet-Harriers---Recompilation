@@ -171,7 +171,7 @@ enum { P_GAME, P_VIDEO, P_CONTROLS, P_SYSTEM, P_N };
 enum { K_ACTION, K_CHOICE, K_TOGGLE, K_SLIDER };
 typedef struct { int id, kind; } Row;
 enum { R_CONTINUE, R_RESET, R_SHOT, R_LAUNCHER, R_QUIT, R_SCALE, R_MSAA, R_WIDE, R_PILLAR, R_CULL, R_FULL, R_PAD, R_SPEED, R_INVY, R_REGION, R_LANG, R_SHOWL,
-       R_SAVEST, R_LOADST, R_SLOT, R_GSPEED, R_MOUSE, R_GFX, R_AUTOQ };
+       R_SAVEST, R_LOADST, R_SLOT, R_GSPEED, R_MOUSE, R_GFX, R_AUTOQ, R_FREEPLAY };
 
 static int first_page(void) { return screen == UI_SCREEN_PAUSE ? P_GAME : P_VIDEO; }
 static int rows(int p, Row *r) {
@@ -188,7 +188,7 @@ static int rows(int p, Row *r) {
     case P_CONTROLS:
         r[n++] = (Row){ R_PAD, K_TOGGLE }; r[n++] = (Row){ R_MOUSE, K_TOGGLE }; r[n++] = (Row){ R_SPEED, K_SLIDER }; r[n++] = (Row){ R_INVY, K_TOGGLE }; break;
     case P_SYSTEM:
-        r[n++] = (Row){ R_REGION, K_CHOICE }; r[n++] = (Row){ R_LANG, K_CHOICE }; r[n++] = (Row){ R_SHOWL, K_TOGGLE }; break;
+        r[n++] = (Row){ R_REGION, K_CHOICE }; r[n++] = (Row){ R_FREEPLAY, K_TOGGLE }; r[n++] = (Row){ R_LANG, K_CHOICE }; r[n++] = (Row){ R_SHOWL, K_TOGGLE }; break;
     }
     return n;
 }
@@ -221,6 +221,7 @@ static const char *row_label(int id) {
     case R_GSPEED: return T("Velocidad del juego", "Game speed");
     case R_MOUSE: return T("Apuntar con el ratón", "Mouse aiming");
     case R_GFX: return T("Gráficos", "Graphics");
+    case R_FREEPLAY: return T("Juego libre (free play)", "Free play");
     case R_AUTOQ: return T("Ajuste automático de calidad", "Automatic quality");
     }
     return "";
@@ -251,6 +252,8 @@ static const char *row_help(int id) {
     case R_LOADST: return T("Vuelve al estado guardado en la ranura. También F8 o Back+Y.", "Goes back to the state saved in the slot. Also F8 or Back+Y.");
     case R_SLOT: return T("Cuatro ranuras. Los estados sirven solo para esta versión del programa.", "Four slots. States only work with this version of the program.");
     case R_GSPEED: return T("Cámara lenta para ver o capturar fallos (sin sonido). F6 o Back+LB; en pausa, F7 avanza un fotograma.", "Slow motion to watch or capture bugs (no sound). F6 or Back+LB; when paused, F7 steps one frame.");
+    case R_FREEPLAY: return screen == UI_SCREEN_PAUSE ? T("Sin monedas: Start para empezar. Cambiarlo reinicia la máquina (la BIOS lo lee al arrancar).", "No coins: Start to play. Changing it resets the machine (the BIOS reads it at boot).")
+                                                      : T("Sin monedas: Start para empezar o continuar.", "No coins: Start to begin or continue.");
     case R_GFX: return T("Se aplica al reiniciar el programa. Si uno no arranca se usa el otro; DirectX 11 suele ir mejor en gráficas Intel antiguas.",
                          "Applies when the program starts again. If one cannot start the other is used; DirectX 11 often runs better on older Intel graphics.");
     case R_AUTOQ: return T("En la próxima partida mide la velocidad y, si va lenta, quita el MSAA y baja la resolución interna.",
@@ -281,7 +284,7 @@ static void row_value(int id, char *v, int n) {
 static int toggle_on(int id) {
     switch (id) { case R_WIDE: return O->wide; case R_PILLAR: return O->pillarbox; case R_CULL: return O->backface_cull; case R_FULL: return O->fullscreen; case R_PAD: return O->pad_mode;
                   case R_INVY: return O->invert_y; case R_SHOWL: return O->show_launcher; case R_MOUSE: return O->mouse_aim;
-                  case R_AUTOQ: return O->auto_quality == 1; }
+                  case R_AUTOQ: return O->auto_quality == 1; case R_FREEPLAY: return O->free_play; }
     return 0;
 }
 
@@ -312,6 +315,7 @@ static int change(int id, int d) {   /* d = -1 / +1 (0 = accept: toggles and cho
     case R_REGION: O->region = (O->region + fwd + 5) % 5; return screen == UI_SCREEN_PAUSE ? UI_REGION : UI_SAVE;
     case R_MOUSE: O->mouse_aim = d ? d > 0 : !O->mouse_aim; return UI_SAVE;
     case R_GFX: O->gfx = !O->gfx; return UI_SAVE;
+    case R_FREEPLAY: O->free_play = d ? d > 0 : !O->free_play; return screen == UI_SCREEN_PAUSE ? UI_REGION : UI_SAVE;
     case R_AUTOQ: { int on = d ? d > 0 : O->auto_quality != 1; O->auto_quality = on ? 1 : 0; return UI_SAVE; }
     case R_SLOT: O->slot = (O->slot - 1 + fwd + 4) % 4 + 1; return UI_SAVE;
     case R_GSPEED: { static const int sp[4] = { 100, 50, 25, 10 }; int i = O->speed >= 100 ? 0 : O->speed >= 50 ? 1 : O->speed >= 25 ? 2 : 3;

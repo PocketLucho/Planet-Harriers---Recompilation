@@ -226,7 +226,7 @@ static const char *bind_en[10] = { "Shot", "Missile", "Bomb", "View left", "View
 static const int bind_act_id[10] = { ACT_SHOT, ACT_MISSILE, ACT_BOMB, ACT_VR_L, ACT_VR_R, ACT_COIN, ACT_START, ACT_TEST, ACT_SERVICE, ACT_PAUSE };
 static void ui_sync_in(void) {
     uo.scale = S.scale; uo.wide = S.wide; uo.pillarbox = S.pillarbox; uo.backface_cull = S.cull; uo.msaa = S.msaa; uo.fullscreen = fullscreen; uo.stick_speed = S.stick_speed;
-    uo.pad_mode = S.pad_mode; uo.invert_y = S.invert_y; uo.lang = S.lang; uo.region = emu_region(); uo.show_launcher = S.launcher; uo.mouse_aim = S.mouse_aim; uo.slot = S.slot; uo.speed = speed_pct;
+    uo.pad_mode = S.pad_mode; uo.invert_y = S.invert_y; uo.lang = S.lang; uo.region = emu_region(); uo.free_play = emu_freeplay(); uo.show_launcher = S.launcher; uo.mouse_aim = S.mouse_aim; uo.slot = S.slot; uo.speed = speed_pct;
     uo.gfx = -1; uo.auto_quality = S.auto_quality;
     slots_scan();
     ui_info.lang_en = lang_en; ui_info.gpu = vkr_device_name(); ui_info.blocks = emu_block_count(); ui_info.msaa_gpu = vkr_msaa();
@@ -246,6 +246,7 @@ static void ui_apply(int r) {   /* options changed in the menu -> settings, rend
     if (r == UI_VIDEO) { S.scale = uo.scale; S.wide = uo.wide; S.pillarbox = uo.pillarbox; vkr_set_pillarbox(S.pillarbox); S.cull = uo.backface_cull; g_gfx_backface_cull = S.cull; S.msaa = uo.msaa; vkr_reconfigure(S.scale, S.wide, S.msaa); ui_info.msaa_gpu = vkr_msaa(); }
     if (r == UI_FULLSCREEN) { S.fullscreen = uo.fullscreen; set_fullscreen(S.fullscreen); }
     if (uo.region != emu_region()) emu_set_region(uo.region);   /* before the game starts: the BIOS reads it at boot */
+    if (!!uo.free_play != emu_freeplay()) emu_set_freeplay(uo.free_play);
     settings_save();
 }
 /* one menu key from an SDL event; -1 = none */

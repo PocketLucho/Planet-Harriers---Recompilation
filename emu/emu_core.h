@@ -22,6 +22,9 @@ int emu_nv_dirty(void);
 /* market (MIE EEPROM): 0 Japan, 1 USA, 2 Export, ...; call after emu_nv_load, before running */
 int emu_region(void);
 void emu_set_region(int r);
+/* free play: the BOOTROM's coin/credit setting #27 (MIE EEPROM byte 11), read at boot like the country */
+int emu_freeplay(void);
+void emu_set_freeplay(int on);
 int emu_nv_read(FILE *f);    /* same format, caller-opened (wide paths on Windows) */
 int emu_nv_write(FILE *f);
 #define AUD_N 65536

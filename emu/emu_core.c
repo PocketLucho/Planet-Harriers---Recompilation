@@ -82,6 +82,19 @@ void emu_set_region(int r) {
         u16 crc = bios_crc(blk, 0x3e); blk[0x3e] = (u8)crc; blk[0x3f] = (u8)(crc >> 8);
     }
 }
+/* COIN ASSIGNMENTS (test menu), measured: byte 10 flags (bit 0 = free play), 11 the coin/credit setting
+   number (1..27, 27 = FREE PLAY), 12/13 coins/credits of chute 1, 14/15 of chute 2. */
+static const u8 eep_coin_freeplay[6] = { 0x01, 0x1b, 0x01, 0x05, 0x01, 0x05 };
+int emu_freeplay(void) { return !memcmp(M.mie_eep.data, eep_factory, 4) && M.mie_eep.data[11] == 0x1b; }
+void emu_set_freeplay(int on) {
+    eep_ensure();
+    for (int c = 0; c < 128; c += 64) {
+        u8 *blk = M.mie_eep.data + c;
+        if (on) memcpy(blk + 10, eep_coin_freeplay, 6);
+        else if (blk[11] == 0x1b) memcpy(blk + 10, eep_factory + 10, 6);   /* back to 1 coin 1 credit */
+        u16 crc = bios_crc(blk, 0x3e); blk[0x3e] = (u8)crc; blk[0x3f] = (u8)(crc >> 8);
+    }
+}
 int emu_nv_load(const char *path) {
     FILE *f = fopen(path, "rb"); if (!f) return -1;
     int r = emu_nv_read(f); fclose(f); return r;

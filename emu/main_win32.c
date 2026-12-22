@@ -252,7 +252,7 @@ static void key_name(int vk, char *out, int n) {
 }
 static void ui_show(int screen) {
     uo.scale = g_set.scale; uo.wide = g_set.wide; uo.pillarbox = g_set.pillarbox; uo.backface_cull = g_set.cull; uo.msaa = g_set.msaa; uo.fullscreen = fullscreen; uo.stick_speed = g_set.stick_speed;
-    uo.pad_mode = g_set.pad_mode; uo.invert_y = g_set.invert_y; uo.lang = g_set.lang; uo.region = emu_region(); uo.show_launcher = g_set.launcher; uo.mouse_aim = g_set.mouse_aim; uo.slot = g_set.slot; uo.speed = speed_pct;
+    uo.pad_mode = g_set.pad_mode; uo.invert_y = g_set.invert_y; uo.lang = g_set.lang; uo.region = emu_region(); uo.free_play = emu_freeplay(); uo.show_launcher = g_set.launcher; uo.mouse_aim = g_set.mouse_aim; uo.slot = g_set.slot; uo.speed = speed_pct;
     uo.gfx = g_set.gfx; uo.auto_quality = g_set.auto_quality;
     slots_scan();
     ui_info.version = PH_VERSION; ui_info.platform = "Windows"; ui_info.rom = rom_name; ui_info.lang_en = ph_lang_en;
@@ -270,6 +270,7 @@ static void ui_apply(int r) {
     if (r == UI_FULLSCREEN && !!uo.fullscreen != !!fullscreen) toggle_fullscreen();
     g_set.fullscreen = fullscreen;
     if (uo.region != emu_region()) { emu_set_region(uo.region); g_set.region = uo.region; }
+    if (!!uo.free_play != emu_freeplay()) emu_set_freeplay(uo.free_play);
     settings_save();
 }
 /* gamepad in the menus: d-pad / stick, A, B, LB/RB, with repeat */

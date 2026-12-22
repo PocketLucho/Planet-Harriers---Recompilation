@@ -23,6 +23,9 @@
 
 * **DirectX 11** en Windows (Vídeo > Gráficos: Vulkan o DirectX 11, al reiniciar; si uno no arranca se usa el
   otro). Sin probar en ejecución por el autor del código (compilado en cruzado; HLSL comprobado con glslang).
+* **Juego libre** (Sistema > Juego libre): el ajuste de monedas #27 FREE PLAY del menú de servicio de la placa
+  (byte 11 de la EEPROM del MIE; 10-15 = indicador, ajuste y monedas/créditos de cada ranura), que la BIOS lee al
+  arrancar: cambiarlo en pausa reinicia la máquina, como el país. Se guarda en pharrier.nv.
 * **Ajuste automático de calidad** para equipos lentos y Steam Deck: en la primera partida mide la velocidad y,
   por debajo de 55 FPS, quita el MSAA y baja la resolución interna a 2x y después a 1x (Vídeo > Ajuste
   automático de calidad).
