@@ -19,6 +19,14 @@
 * **País**: Japón / EE. UU. / Exportación / Australia / Corea (byte 5 de la EEPROM del MIE). Con un chip en
   blanco se escriben los ajustes de fábrica antes de que la BIOS lo lea.
 
+## Novedades (diciembre de 2026)
+
+* **DirectX 11** en Windows (Vídeo > Gráficos: Vulkan o DirectX 11, al reiniciar; si uno no arranca se usa el
+  otro). Sin probar en ejecución por el autor del código (compilado en cruzado; HLSL comprobado con glslang).
+* **Ajuste automático de calidad** para equipos lentos y Steam Deck: en la primera partida mide la velocidad y,
+  por debajo de 55 FPS, quita el MSAA y baja la resolución interna a 2x y después a 1x (Vídeo > Ajuste
+  automático de calidad).
+
 ## Novedades (30 de noviembre de 2026)
 
 * **Logos con fondo blanco**: el bit 24 de la orden 191 (color de fondo) dice que el fondo es opaco y tapa las

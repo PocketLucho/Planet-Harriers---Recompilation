@@ -16,6 +16,7 @@
 #include "emu_core.h"
 #include "mie.h"
 #include "gpu.h"
+#include "autoq.h"
 #include "vkrender.h"
 #include "swrender.h"
 #include "osd.h"
@@ -37,7 +38,7 @@ enum { ACT_UP, ACT_DOWN, ACT_LEFT, ACT_RIGHT, ACT_SHOT, ACT_MISSILE, ACT_BOMB, A
        ACT_START, ACT_COIN, ACT_TEST, ACT_SERVICE, ACT_PAUSE, ACT_N };
 static const char *act_names[ACT_N] = { "up", "down", "left", "right", "shot", "missile", "bomb", "view_left", "view_right",
     "start", "coin", "test", "service", "pause" };
-static struct { int scale, wide, pillarbox, cull, msaa, fullscreen, stick_speed, pad_mode, invert_y, lang, launcher, mouse_aim, slot; int keys[ACT_N]; } S;
+static struct { int scale, wide, pillarbox, cull, msaa, fullscreen, stick_speed, pad_mode, invert_y, lang, launcher, mouse_aim, slot, auto_quality; int keys[ACT_N]; } S;
 static int speed_pct = 100;   /* slow motion (not saved) */
 static int back_combo, step_frame;
 /* interface language: 0 = from the environment (LANG / LC_ALL starting with "es" = Spanish), 1 Spanish, 2 English */
@@ -51,7 +52,7 @@ static int lang_en(void) {
 static char cfg_dir[PATH_MAX];
 
 static void settings_defaults(void) {
-    S.scale = 2; S.wide = getenv("SteamDeck") != 0; S.pillarbox = 1; S.cull = 1; S.msaa = getenv("SteamDeck") ? 2 : 1; S.fullscreen = 0; S.stick_speed = 5; S.pad_mode = 1; S.invert_y = 0; S.launcher = 1; S.mouse_aim = 0; S.slot = 1;
+    S.scale = 2; S.wide = getenv("SteamDeck") != 0; S.pillarbox = 1; S.cull = 1; S.msaa = getenv("SteamDeck") ? 2 : 1; S.fullscreen = 0; S.stick_speed = 5; S.pad_mode = 1; S.invert_y = 0; S.launcher = 1; S.mouse_aim = 0; S.slot = 1; S.auto_quality = 1;
     int k[ACT_N] = { SDL_SCANCODE_UP, SDL_SCANCODE_DOWN, SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_Z, SDL_SCANCODE_X,
                      SDL_SCANCODE_C, SDL_SCANCODE_A, SDL_SCANCODE_S, SDL_SCANCODE_1, SDL_SCANCODE_5, SDL_SCANCODE_F2, SDL_SCANCODE_F1, SDL_SCANCODE_P };
     memcpy(S.keys, k, sizeof k);
@@ -79,6 +80,7 @@ static void settings_load(void) {
         if (!strcmp(key, "scale")) S.scale = v; else if (!strcmp(key, "widescreen")) S.wide = !!v; else if (!strcmp(key, "clean_edges")) S.pillarbox = !!v; else if (!strcmp(key, "backface_cull")) S.cull = !!v;
         else if (!strcmp(key, "msaa")) S.msaa = v; else if (!strcmp(key, "fullscreen")) S.fullscreen = !!v;
         else if (!strcmp(key, "stick_speed")) S.stick_speed = v; else if (!strcmp(key, "gamepad")) S.pad_mode = !!v; else if (!strcmp(key, "invert_y")) S.invert_y = !!v; else if (!strcmp(key, "language")) S.lang = v; else if (!strcmp(key, "launcher")) S.launcher = !!v;
+        else if (!strcmp(key, "auto_quality")) S.auto_quality = v >= 0 && v <= 2 ? v : 1;
         else if (!strcmp(key, "mouse_aim")) S.mouse_aim = !!v; else if (!strcmp(key, "state_slot")) S.slot = v >= 1 && v <= 4 ? v : 1;
         else for (int i = 0; i < ACT_N; i++) if (!strcmp(key, act_names[i]) && v > 0 && v < SDL_NUM_SCANCODES) S.keys[i] = v;
     }
@@ -91,9 +93,10 @@ static void settings_load(void) {
 static void settings_save(void) {
     char p[PATH_MAX + 32]; snprintf(p, sizeof p, "%s/pharrier.ini", cfg_dir);
     FILE *f = fopen(p, "w"); if (!f) return;
-    fprintf(f, "; Planet Harriers Recomp (Linux) - opciones (F10 / L3+R3)\n[video]\nscale = %d\nwidescreen = %d\n; clean_edges (widescreen): 1 = black bars beside 4:3-only screens and full-width cutscene bars, 0 = stretched edges\nclean_edges = %d\n; backface_cull: 1 = the far side of solid polygons is not drawn (as on the board), 0 = both sides\nbackface_cull = %d\nmsaa = %d\nfullscreen = %d\n\n"
+    fprintf(f, "; Planet Harriers Recomp (Linux) - opciones (F10 / L3+R3)\n[video]\nscale = %d\nwidescreen = %d\n; clean_edges (widescreen): 1 = black bars beside 4:3-only screens and full-width cutscene bars, 0 = stretched edges\nclean_edges = %d\n; backface_cull: 1 = the far side of solid polygons is not drawn (as on the board), 0 = both sides\nbackface_cull = %d\nmsaa = %d\nfullscreen = %d\n"
+               "; auto_quality: 0 off, 1 measure the speed in the next game (slow: lower MSAA / resolution), 2 done\nauto_quality = %d\n\n"
                "launcher = %d\n\n[controles]\n; stick speed (keys) 1..10; gamepad: 0 off, 1 on; invert_y: 1 = up/down swapped; language: 0 auto, 1 es, 2 en\nstick_speed = %d\ngamepad = %d\ninvert_y = %d\nlanguage = %d\nmouse_aim = %d\nstate_slot = %d\n\n"
-               "[keys]\n; SDL scancodes (https://wiki.libsdl.org/SDL2/SDL_Scancode)\n", S.scale, S.wide, S.pillarbox, S.cull, S.msaa, S.fullscreen, S.launcher, S.stick_speed, S.pad_mode, S.invert_y, S.lang, S.mouse_aim, S.slot);
+               "[keys]\n; SDL scancodes (https://wiki.libsdl.org/SDL2/SDL_Scancode)\n", S.scale, S.wide, S.pillarbox, S.cull, S.msaa, S.fullscreen, S.auto_quality, S.launcher, S.stick_speed, S.pad_mode, S.invert_y, S.lang, S.mouse_aim, S.slot);
     for (int i = 0; i < ACT_N; i++) fprintf(f, "%s = %d\n", act_names[i], S.keys[i]);
     fclose(f);
 }
@@ -224,6 +227,7 @@ static const int bind_act_id[10] = { ACT_SHOT, ACT_MISSILE, ACT_BOMB, ACT_VR_L, 
 static void ui_sync_in(void) {
     uo.scale = S.scale; uo.wide = S.wide; uo.pillarbox = S.pillarbox; uo.backface_cull = S.cull; uo.msaa = S.msaa; uo.fullscreen = fullscreen; uo.stick_speed = S.stick_speed;
     uo.pad_mode = S.pad_mode; uo.invert_y = S.invert_y; uo.lang = S.lang; uo.region = emu_region(); uo.show_launcher = S.launcher; uo.mouse_aim = S.mouse_aim; uo.slot = S.slot; uo.speed = speed_pct;
+    uo.gfx = -1; uo.auto_quality = S.auto_quality;
     slots_scan();
     ui_info.lang_en = lang_en; ui_info.gpu = vkr_device_name(); ui_info.blocks = emu_block_count(); ui_info.msaa_gpu = vkr_msaa();
     ui_info.pad_name = pad ? SDL_GameControllerName(pad) : 0;
@@ -238,6 +242,7 @@ static void ui_sync_in(void) {
 static void ui_show(int screen) { ui_sync_in(); ui_open(screen, &uo, &ui_info); }
 static void ui_apply(int r) {   /* options changed in the menu -> settings, renderer, window */
     S.stick_speed = uo.stick_speed; S.pad_mode = uo.pad_mode; S.invert_y = uo.invert_y; S.lang = uo.lang; S.launcher = uo.show_launcher; S.mouse_aim = uo.mouse_aim; S.slot = uo.slot; speed_pct = uo.speed;
+    if (uo.auto_quality == 1 || S.auto_quality == 1) S.auto_quality = uo.auto_quality;
     if (r == UI_VIDEO) { S.scale = uo.scale; S.wide = uo.wide; S.pillarbox = uo.pillarbox; vkr_set_pillarbox(S.pillarbox); S.cull = uo.backface_cull; g_gfx_backface_cull = S.cull; S.msaa = uo.msaa; vkr_reconfigure(S.scale, S.wide, S.msaa); ui_info.msaa_gpu = vkr_msaa(); }
     if (r == UI_FULLSCREEN) { S.fullscreen = uo.fullscreen; set_fullscreen(S.fullscreen); }
     if (uo.region != emu_region()) emu_set_region(uo.region);   /* before the game starts: the BIOS reads it at boot */
@@ -366,6 +371,8 @@ int main(int argc, char **argv) {
     if (restart_launcher > 0 || (S.launcher && restart_launcher == 0 && !getenv("PH_NOLAUNCHER"))) ui_show(UI_SCREEN_LAUNCHER);
     Uint64 freq = SDL_GetPerformanceFrequency(), t0 = SDL_GetPerformanceCounter();
     double next = 0, fps_t = 0; long frames = 0, fps_n = 0;
+    AutoQ autoq = { 0 };
+    const int autoq_off = getenv("PH_AUTOMENU") || getenv("PH_AUTOQUIT") || getenv("PH_SHOTAT") || getenv("PH_SCALE");   /* tests */
     while (running) {
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
@@ -420,7 +427,7 @@ int main(int argc, char **argv) {
             {   static int shot_n; const char *sp = getenv("PH_UISHOT");   /* test hook: save the menu picture */
                 if (sp && ui_is_open() && ++shot_n == 20) { vkr_request_screenshot(); gfx_vk_redraw((uint16_t[640*960]){0}, 0, 0); }
                 if (sp && vkr_screenshot_ready()) { int w, h; vkr_size(&w, &h); uint8_t *px = malloc((size_t)w * h * 4); vkr_take_screenshot(px); sr_png_rgba(sp, px, w, h); free(px); } }
-            SDL_Delay(16);
+            SDL_Delay(16); autoq_reset(&autoq);
             next = (double)(SDL_GetPerformanceCounter() - t0) / freq; aout.r = g_aud_w;
             continue;
         }
@@ -439,6 +446,13 @@ int main(int argc, char **argv) {
         if (frames % 300 == 299 && emu_nv_dirty()) nv_save();
         frames++; fps_n++;
         double t = (double)(SDL_GetPerformanceCounter() - t0) / freq;
+        if (emu_block_count() > 0 && speed_pct == 100 && !autoq_off) {
+            int r = autoq_tick(&autoq, &S.auto_quality, t, &S.scale, &S.msaa);
+            if (r == 1) { vkr_reconfigure(S.scale, S.wide, S.msaa); settings_save();
+                          status(T2("Va lento: calidad bajada (Esc > Vídeo para cambiarla)", "Running slow: quality lowered (Esc > Video to change it)"));
+                          next = (double)(SDL_GetPerformanceCounter() - t0) / freq; }
+            else if (r == 2) settings_save();
+        } else autoq_reset(&autoq);
         next += 1.0 / 60.0 * 100.0 / speed_pct;
         if (speed_pct < 100) aout.r = g_aud_w;   /* drop the sound made while slowed down */
         if (next > t) SDL_Delay((Uint32)((next - t) * 1000.0)); else if (t - next > 0.25) next = t;

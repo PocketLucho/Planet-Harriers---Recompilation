@@ -15,6 +15,7 @@
 #include "mie.h"
 #include "gpu.h"
 #include "vkrender.h"
+#include "autoq.h"
 #include "settings_win32.h"
 #include "ph_input.h"
 #include "swrender.h"
@@ -252,6 +253,7 @@ static void key_name(int vk, char *out, int n) {
 static void ui_show(int screen) {
     uo.scale = g_set.scale; uo.wide = g_set.wide; uo.pillarbox = g_set.pillarbox; uo.backface_cull = g_set.cull; uo.msaa = g_set.msaa; uo.fullscreen = fullscreen; uo.stick_speed = g_set.stick_speed;
     uo.pad_mode = g_set.pad_mode; uo.invert_y = g_set.invert_y; uo.lang = g_set.lang; uo.region = emu_region(); uo.show_launcher = g_set.launcher; uo.mouse_aim = g_set.mouse_aim; uo.slot = g_set.slot; uo.speed = speed_pct;
+    uo.gfx = g_set.gfx; uo.auto_quality = g_set.auto_quality;
     slots_scan();
     ui_info.version = PH_VERSION; ui_info.platform = "Windows"; ui_info.rom = rom_name; ui_info.lang_en = ph_lang_en;
     snprintf(gpu_name, sizeof gpu_name, "%s", vkr_device_name()); ui_info.gpu = gpu_name;
@@ -263,6 +265,7 @@ static void ui_show(int screen) {
 }
 static void ui_apply(int r) {
     g_set.stick_speed = uo.stick_speed; g_set.pad_mode = uo.pad_mode; g_set.invert_y = uo.invert_y; g_set.lang = uo.lang; g_set.launcher = uo.show_launcher; g_set.mouse_aim = uo.mouse_aim; g_set.slot = uo.slot; speed_pct = uo.speed;
+    g_set.gfx = uo.gfx; if (uo.auto_quality == 1 || g_set.auto_quality == 1) g_set.auto_quality = uo.auto_quality;
     if (r == UI_VIDEO) { g_set.scale = uo.scale; g_set.wide = uo.wide; g_set.pillarbox = uo.pillarbox; vkr_set_pillarbox(g_set.pillarbox); g_set.cull = uo.backface_cull; g_gfx_backface_cull = g_set.cull; g_set.msaa = uo.msaa; vkr_reconfigure(g_set.scale, g_set.wide, g_set.msaa); ui_info.msaa_gpu = vkr_msaa(); }
     if (r == UI_FULLSCREEN && !!uo.fullscreen != !!fullscreen) toggle_fullscreen();
     g_set.fullscreen = fullscreen;
@@ -352,11 +355,11 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE hp, LPSTR cmd, int show) {
                         : T2(L"No se pudo cargar la ROM.", L"The ROM could not be loaded."), L"Planet Harriers - Recomp", MB_ICONERROR);
         return 1; } }
     nv_load();
-    VkrConfig vc = { 0 }; vc.scale = getenv("PH_SCALE") ? atoi(getenv("PH_SCALE")) : g_set.scale; vc.vsync = 0; vc.wide = g_set.wide; vc.msaa = g_set.msaa;
+    VkrConfig vc = { 0 }; vc.scale = getenv("PH_SCALE") ? atoi(getenv("PH_SCALE")) : g_set.scale; vc.vsync = 0; vc.wide = g_set.wide; vc.msaa = g_set.msaa; vc.backend = g_set.gfx;
     vc.win32_hinstance = hi; vc.win32_hwnd = hwnd;
     { RECT cr; GetClientRect(hwnd, &cr); vkr_resize(cr.right, cr.bottom); }
     if (gfx_vk_start(&vc)) {
-        MessageBoxW(hwnd, T2(L"No se pudo inicializar Vulkan.\nActualiza el driver de la tarjeta gráfica.", L"Vulkan could not be initialised.\nUpdate your graphics driver."), L"Planet Harriers - Recomp", MB_ICONERROR);
+        MessageBoxW(hwnd, T2(L"No se pudo inicializar Vulkan ni DirectX 11.\nActualiza el driver de la tarjeta gráfica.", L"Neither Vulkan nor DirectX 11 could be initialised.\nUpdate your graphics driver."), L"Planet Harriers - Recomp", MB_ICONERROR);
         return 1;
     }
     vkr_set_pillarbox(g_set.pillarbox); g_gfx_backface_cull = g_set.cull;
@@ -369,12 +372,14 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE hp, LPSTR cmd, int show) {
     timeBeginPeriod(1);
     audio_init();
     const double frame_s = 1.0 / 60.0; double next = 0; long frames = 0; double fps_t = 0; long fps_n = 0;
+    AutoQ aq = { 0 };
     while (running) {
         MSG msg;
         while (PeekMessage(&msg, 0, 0, 0, PM_REMOVE)) { TranslateMessage(&msg); DispatchMessage(&msg); }
         if (want_menu && !ui_is_open()) { want_menu = 0; ui_show(UI_SCREEN_PAUSE); }
         if (ui_is_open()) {
             if (audio_on) waveOutPause(wo);
+            autoq_reset(&aq);
             ui_pad_poll();
             for (int i = 0; i < ui_qn && ui_is_open(); i++) {
                 int r = ui_key(ui_q[i]);
@@ -402,7 +407,7 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE hp, LPSTR cmd, int show) {
             continue;
         }
         if (want_settings) {                         /* F10: game paused while the window is open */
-            want_settings = 0;
+            want_settings = 0; autoq_reset(&aq);
             if (audio_on) waveOutPause(wo);
             int restart = 0;
             if (settings_dialog(hi, hwnd, &restart)) {
@@ -431,7 +436,7 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE hp, LPSTR cmd, int show) {
         if (want_load_state) { want_load_state = 0; state_load(); }
         static int was_paused;
         if (paused && !step_frame) {                                /* P: pause (audio stopped, last image stays) */
-            if (!was_paused) { was_paused = 1; if (audio_on) waveOutPause(wo); SetWindowTextW(hwnd, T2(L"Planet Harriers - Recomp   [PAUSA]   P: continuar", L"Planet Harriers - Recomp   [PAUSED]   P: resume")); }
+            if (!was_paused) { was_paused = 1; autoq_reset(&aq); if (audio_on) waveOutPause(wo); SetWindowTextW(hwnd, T2(L"Planet Harriers - Recomp   [PAUSA]   P: continuar", L"Planet Harriers - Recomp   [PAUSED]   P: resume")); }
             Sleep(15);
             continue;
         }
@@ -452,6 +457,15 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE hp, LPSTR cmd, int show) {
         frames++; fps_n++;
         QueryPerformanceCounter(&now);
         double t = (double)(now.QuadPart - t0.QuadPart) / freq.QuadPart;
+        if (emu_block_count() > 0 && speed_pct == 100) {
+            int sc = g_set.scale, ms = g_set.msaa, r = autoq_tick(&aq, &g_set.auto_quality, t, &sc, &ms);
+            if (r == 1) {
+                g_set.scale = sc; g_set.msaa = ms; vkr_reconfigure(g_set.scale, g_set.wide, g_set.msaa); settings_save();
+                snprintf(status_msg, sizeof status_msg, T2("Va lento: calidad bajada (resolución %dx, MSAA %s); Esc > Vídeo para cambiarla",
+                         "Running slow: quality lowered (resolution %dx, MSAA %s); Esc > Video to change it"), g_set.scale, g_set.msaa > 1 ? "2x+" : "off");
+                QueryPerformanceCounter(&now); next = (double)(now.QuadPart - t0.QuadPart) / freq.QuadPart;
+            } else if (r == 2) settings_save();
+        } else autoq_reset(&aq);
         next += frame_s * 100.0 / speed_pct;
         if (speed_pct < 100) aout.r = g_aud_w;        /* drop the sound made while slowed down */
         if (next > t) { DWORD ms = (DWORD)((next - t) * 1000.0); if (ms) Sleep(ms); }

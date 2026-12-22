@@ -27,6 +27,8 @@ typedef struct {
     int mouse_aim;      /* the mouse moves the stick, its buttons fire */
     int slot;           /* save-state slot 1..4 */
     int region;         /* country written to the EEPROM: 0 Japan, 1 USA, 2 Export, 3 Australia, 4 Korea */
+    int gfx;            /* renderer: 0 Vulkan, 1 DirectX 11 (the other one is used if it cannot start) */
+    int auto_quality;   /* 0 off, 1 measure the speed in the next game and lower MSAA / resolution if slow, 2 done */
     int keys[ACT_N];    /* virtual-key codes */
 } Settings;
 

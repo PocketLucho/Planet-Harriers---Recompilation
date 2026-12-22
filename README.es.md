@@ -18,7 +18,7 @@ Si quieres apoyarme: https://buymeacoffee.com/pocket_lucho
 * Tu propio romset de MAME `pharrier.zip`, con la BIOS de Hikaru dentro (`epr-23400a.ic94`, o
   `epr-23400.ic94` / `epr-21904.ic94`). Con un romset partido (la BIOS en un `hikaru.zip` aparte), pon
   `hikaru.zip` junto a `pharrier.zip`.
-* Windows 10/11 de 64 bits o Linux x86_64, con un driver Vulkan 1.1.
+* Windows 10/11 de 64 bits o Linux x86_64, con un driver Vulkan 1.1 (en Windows también puede usar DirectX 11).
 
 **Este repositorio y sus paquetes no contienen código, gráficos, sonido ni BIOS del juego.** El código
 recompilado se genera en tu PC a partir de tu ROM.
